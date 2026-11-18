@@ -1,0 +1,21 @@
+include: package:flutter_lints/flutter.yaml
+
+# Additional information about this file can be found at
+# https://dart.dev/guides/language/analysis-options
+
+analyzer:
+  errors:
+    # A @visibleForTesting member (ServiceDatabases.isOpen, isFileOpen) used
+    # outside the tests is a warning, not just an info.
+    invalid_use_of_visible_for_testing_member: warning
+  exclude:
+    - build/**
+
+linter:
+  rules:
+    # Tests and the example import the package as a package
+    # ('package:just_game_services/just_game_services.dart'), never lib/
+    # through a relative path.
+    avoid_relative_lib_imports: true
+    # Every public member has a dartdoc comment.
+    public_member_api_docs: true

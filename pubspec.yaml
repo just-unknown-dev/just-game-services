@@ -1,0 +1,33 @@
+name: just_game_services
+description: "Opt-in game services for just_game_engine: achievements, sign-in, leaderboards, a currency wallet, an inventory and ads, started and stopped with the engine."
+version: 0.1.0
+homepage: https://engine.justunknown.com/
+repository: https://github.com/just-unknown-dev/just-game-services
+issue_tracker: https://github.com/just-unknown-dev/just-game-services/issues
+topics:
+  - game-engine
+  - gamedev
+  - achievements
+  - leaderboards
+
+environment:
+  sdk: ^3.11.0
+  # just_game_engine 2.0.0 needs Flutter 3.47.1.
+  flutter: ">=3.47.1"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  just_game_engine: ^2.0.0
+  just_database: ^1.4.2
+  meta: ^1.9.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  # Points getApplicationDocumentsDirectory at a temporary folder, so the
+  # tests of persistent storage never write to the real one.
+  path_provider_platform_interface: ^2.1.0
+
+flutter:

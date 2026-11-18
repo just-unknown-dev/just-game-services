@@ -1,0 +1,59 @@
+# just_game_services
+
+Opt-in game services for [just_game_engine](https://pub.dev/packages/just_game_engine): achievements, sign-in, leaderboards, a currency wallet, an inventory and ads.
+
+Each is an `EngineService`. List the ones your game uses in `EngineConfig.services`: they start when the engine initializes and stop when it is disposed, and `engine.achievements`, `engine.currency` and the rest find them. An engine without a service says so when you ask for it, naming the fix.
+
+These were built into just_game_engine 1.x, created for every engine whether a game used them or not. From 2.0 they live here, and a game opts in.
+
+## Opting in
+
+```yaml
+dependencies:
+  just_game_engine: ^2.0.0
+  just_game_services: ^0.1.0
+```
+
+```dart
+import 'package:just_game_engine/just_game_engine.dart';
+import 'package:just_game_services/just_game_services.dart';
+
+final engine = Engine(
+  config: EngineConfig(
+    services: [
+      AchievementManager()
+        ..define(Achievement(
+          id: 'first_win',
+          name: 'First Win',
+          description: 'Beat level 1',
+        ))
+        ..registerProvider(MyPlayGamesProvider()),
+      CurrencyManager(),
+    ],
+  ),
+);
+await engine.initialize();               // starts both
+
+engine.achievements.unlock('first_win');
+engine.currency.add('coins', 10);
+
+await engine.services.add(LeaderboardManager()); // later: started at once
+await engine.dispose();                  // stops them, closes the database
+```
+
+All six at once, as 1.x had them: `EngineConfig(services: GameServices.all())`.
+
+`engine.achievements` and the others are getters on `GameEngine`, so a service of your own reaches them through its engine too: `context.engine.currency` in its `start`.
+
+## Platforms
+
+Achievements, sign-in, leaderboards and ads reach a platform (Play Games, Game Center, an ad network) through a provider: `AchievementProvider`, `AuthProvider`, `LeaderboardProvider`, `AdsProvider`. The defaults do nothing, so every service works without a platform. A provider lives in its own package, and `registerProvider` connects it, before or after the service starts. What a provider throws is reported, never thrown at the game.
+
+## Storage
+
+Achievements, currency and inventory save to the `jge_engine` database on disk — the file just_game_engine 1.x used, so saved progress carries over. Pass `storage:` to keep it elsewhere, in memory (`ServiceStorage.memory()`, for tests) or nowhere (`ServiceStorage.none()`).
+
+- The services that name one storage share one database: it is opened when the first of them starts and closed when the last one stops. A database on disk is one file, so every engine in the app that names it shares it.
+- Starting a service reads what was saved. Changes made before that are kept, not overwritten: what was added counts on top of what was saved, and a value set outright replaces it.
+- Changes are written a moment later (a quarter of a second), together, and when the service stops. `flush()` writes them at once, for example when the app goes to the background.
+- A storage that fails is reported, and the service carries on in memory. One whose saved data cannot be read is left as it is: that session saves nothing to it.

@@ -1,0 +1,33 @@
+# What pub leaves out of the published package. This file replaces
+# .gitignore for pub, so it repeats what must never ship.
+
+# Dart/Flutter tool artifacts
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+pubspec.lock
+pubspec_overrides.yaml
+
+# IDE & editor files
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+
+# Git
+.git/
+.gitignore
+.gitattributes
+
+# For contributors, not for games that use the package
+CONTRIBUTING.md
+CODE_OF_CONDUCT.md
+
+# Build outputs
+build/
+coverage/
+
+# OS files
+.DS_Store
+Thumbs.db
