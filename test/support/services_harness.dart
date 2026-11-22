@@ -1,6 +1,6 @@
-// What the tests share: engines with services, what debugPrint says, a
-// documents folder of their own for persistent storage, and a look at the
-// rows a database holds.
+// What the tests share: engines with services, what debugPrint says,
+// folders of their own for persistent storage, and a look at the rows a
+// database holds.
 
 import 'dart:io';
 
@@ -72,13 +72,14 @@ List<String> captureLog([String containing = '']) {
   return log;
 }
 
-/// Points the app's documents folder, where persistent databases are
-/// written, at a new temporary folder until the tests of the file (in
-/// `setUpAll`) or the test are done; deleted after.
-void useTemporaryDocuments() {
+/// Points the app's support folder, where just_database 2.0 writes
+/// persistent databases, and its documents folder, where 1.x wrote them,
+/// at new temporary folders until the tests of the file (in `setUpAll`) or
+/// the test are done; deleted after.
+void useTemporaryFolders() {
   final folder = Directory.systemTemp.createTempSync('just_game_services_');
   final previous = PathProviderPlatform.instance;
-  PathProviderPlatform.instance = _Documents(folder.path);
+  PathProviderPlatform.instance = _Folders(folder.path);
   addTearDown(() {
     PathProviderPlatform.instance = previous;
     try {
@@ -89,24 +90,19 @@ void useTemporaryDocuments() {
   });
 }
 
-final class _Documents extends PathProviderPlatform {
-  _Documents(this.path);
+final class _Folders extends PathProviderPlatform {
+  _Folders(this.path);
 
   final String path;
 
   @override
-  Future<String?> getApplicationDocumentsPath() async => path;
-}
+  Future<String?> getApplicationSupportPath() async =>
+      '$path${Platform.pathSeparator}support';
 
-/// Lets the file writes just_database started finish.
-///
-/// After each statement that changes a persistent database, just_database
-/// rewrites its file without waiting for the write; its `close()` waits
-/// only for its own. A test that reads the file back, after the database
-/// closes, first lets the earlier writes land, so none of them lands after
-/// the close's.
-Future<void> settleFileWrites() =>
-    Future<void>.delayed(const Duration(milliseconds: 200));
+  @override
+  Future<String?> getApplicationDocumentsPath() async =>
+      '$path${Platform.pathSeparator}documents';
+}
 
 var _names = 0;
 

@@ -4,6 +4,8 @@ library;
 import 'package:flutter/widgets.dart';
 
 /// Named ad size constants that mirror google_mobile_ads without importing it.
+///
+/// Two sizes are equal when their width and height are.
 class JustAdSize {
   /// A size of [width] by [height] logical pixels.
   const JustAdSize({required this.width, required this.height});
@@ -34,6 +36,13 @@ class JustAdSize {
 
   /// Whether this is [adaptive].
   bool get isAdaptive => width == -1 && height == -1;
+
+  @override
+  bool operator ==(Object other) =>
+      other is JustAdSize && other.width == width && other.height == height;
+
+  @override
+  int get hashCode => Object.hash(width, height);
 
   @override
   String toString() => isAdaptive ? 'adaptive' : '${width}x$height';

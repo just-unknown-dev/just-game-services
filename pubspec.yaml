@@ -12,22 +12,23 @@ topics:
 
 environment:
   sdk: ^3.11.0
-  # just_game_engine 2.0.0 needs Flutter 3.47.1.
+  # just_game_engine 2.1.0 needs Flutter 3.47.1.
   flutter: ">=3.47.1"
 
 dependencies:
   flutter:
     sdk: flutter
-  just_game_engine: ^2.0.0
-  just_database: ^1.4.2
+  # 2.1.0 is the first engine on just_database 2.0 (2.0.0 pins ^1.4.2).
+  just_game_engine: ^2.1.0
+  just_database: ^2.0.0
   meta: ^1.9.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  # Points getApplicationDocumentsDirectory at a temporary folder, so the
-  # tests of persistent storage never write to the real one.
+  # Points the app's support and documents folders at temporary ones, so
+  # the tests of persistent storage never write to the real ones.
   path_provider_platform_interface: ^2.1.0
 
 flutter:

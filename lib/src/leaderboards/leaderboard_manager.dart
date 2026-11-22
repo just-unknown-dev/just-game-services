@@ -1,11 +1,10 @@
 /// The leaderboards service.
 library;
 
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:just_game_engine/just_game_engine.dart';
 
+import '../providers/providers.dart';
 import 'leaderboard_definition.dart';
 import 'leaderboard_entry.dart';
 import 'leaderboard_events.dart';
@@ -38,9 +37,16 @@ import 'leaderboard_provider.dart';
 /// // Open the platform native leaderboard UI:
 /// engine.leaderboard.showLeaderboard('high_score');
 /// ```
+///
+/// What the provider throws is reported, never thrown at the game.
 class LeaderboardManager implements EngineService {
   final Map<String, LeaderboardDefinition> _leaderboards = {};
-  LeaderboardProvider _provider = NoOpLeaderboardProvider();
+  final _providers = ProviderLifecycle<LeaderboardProvider>(
+    NoOpLeaderboardProvider(),
+    owner: 'LeaderboardManager',
+    initialize: (p) => p.initialize(),
+    dispose: (p) => p.dispose(),
+  );
   ServiceContext? _context;
 
   /// Whether it has been started and not stopped.
@@ -60,16 +66,11 @@ class LeaderboardManager implements EngineService {
   ///
   /// Before the service starts it is only kept, and initialized when it
   /// does; after, the previous provider is disposed, then this one
-  /// initialized, without waiting. A provider that throws is reported.
-  void registerProvider(LeaderboardProvider provider) {
-    final previous = _provider;
-    _provider = provider;
-    if (!isStarted) return;
-    unawaited(() async {
-      await _guarded('dispose', previous.dispose);
-      await _guarded('init', provider.initialize);
-    }());
-  }
+  /// initialized, without waiting. Replacements are made one after
+  /// another, and the calls below wait for them. A provider that throws
+  /// is reported.
+  void registerProvider(LeaderboardProvider provider) =>
+      _providers.replace(provider);
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -77,23 +78,14 @@ class LeaderboardManager implements EngineService {
   @override
   Future<void> start(ServiceContext context) async {
     _context = context;
-    await _guarded('init', _provider.initialize);
+    await _providers.start();
   }
 
   /// Disposes the provider. Called by the engine.
   @override
   Future<void> stop() async {
     _context = null;
-    await _guarded('dispose', _provider.dispose);
-  }
-
-  /// Runs [call] on the provider; what it throws is reported, never thrown.
-  Future<void> _guarded(String what, Future<void> Function() call) async {
-    try {
-      await call();
-    } catch (e) {
-      debugPrint('LeaderboardManager: provider $what failed ($e)');
-    }
+    await _providers.stop();
   }
 
   // ── Leaderboard API ───────────────────────────────────────────────────────
@@ -105,8 +97,9 @@ class LeaderboardManager implements EngineService {
   Future<void> submitScore(String leaderboardId, int score) async {
     final def = _definition(leaderboardId);
     if (def == null) return;
+    await _providers.settled;
     try {
-      await _provider.submitScore(def, score);
+      await _providers.current.submitScore(def, score);
       if (kDebugMode) {
         debugPrint(
           'LeaderboardManager: submitted score $score to "$leaderboardId"',
@@ -135,8 +128,9 @@ class LeaderboardManager implements EngineService {
   }) async {
     final def = _definition(leaderboardId);
     if (def == null) return [];
+    await _providers.settled;
     try {
-      return await _provider.getTopScores(def, limit: limit);
+      return await _providers.current.getTopScores(def, limit: limit);
     } catch (e) {
       debugPrint(
         'LeaderboardManager: getTopScores "$leaderboardId" failed ($e)',
@@ -151,8 +145,9 @@ class LeaderboardManager implements EngineService {
   Future<void> showLeaderboard(String leaderboardId) async {
     final def = _definition(leaderboardId);
     if (def == null) return;
+    await _providers.settled;
     try {
-      await _provider.showLeaderboard(def);
+      await _providers.current.showLeaderboard(def);
     } catch (e) {
       debugPrint(
         'LeaderboardManager: showLeaderboard "$leaderboardId" failed ($e)',

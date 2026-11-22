@@ -31,8 +31,9 @@ const Map<String, String> _internalByList = {};
 /// within a layer imports go one way only (no loops). A new top-level
 /// folder takes its place here.
 const _layers = [
-  // Where the services save: the shared databases.
-  ['storage'],
+  // Where the services save: the shared databases; and how they start and
+  // stop their platform providers.
+  ['storage', 'providers'],
   // The services, each on its own.
   _services,
   // The composition root: `engine.achievements` and the rest, and

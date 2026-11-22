@@ -23,8 +23,9 @@ import 'inventory_item.dart';
 /// the service reads the saved quantities. Changes made before that are
 /// kept, not overwritten: what was added counts on top of what was saved,
 /// and [setQuantity] replaces it. Until then, a quantity holds only those
-/// changes. Changes are written to [storage] a moment later, together;
-/// [flush] writes them at once.
+/// changes; an [InventoryItemChangedEvent] tells the game what one comes
+/// to once merged with what was saved. Changes are written to [storage] a
+/// moment later, together; [flush] writes them at once.
 class InventoryManager implements EngineService {
   /// Saves to [storage] — the `jge_engine` database on disk by default.
   InventoryManager({
@@ -146,6 +147,11 @@ class InventoryManager implements EngineService {
     } else {
       _changedEarly.add(id);
     }
+    _changed(id, previous, next);
+    return true;
+  }
+
+  void _changed(String id, int previous, int next) {
     _context?.events.fire(
       InventoryItemChangedEvent(
         itemId: id,
@@ -153,9 +159,11 @@ class InventoryManager implements EngineService {
         newQuantity: next,
       ),
     );
-    return true;
   }
 
+  /// Applies the saved quantities. One changed before keeps that change,
+  /// and is saved again; the game, told of the change, is told what it
+  /// comes to.
   void _merge(List<Map<String, dynamic>> rows) {
     final saved = <String>{};
     for (final row in rows) {
@@ -173,6 +181,7 @@ class InventoryManager implements EngineService {
             : (added >= max - quantity ? max : quantity + added);
         _quantities[id] = merged;
         if (merged != quantity) _store.markChanged(id);
+        if (merged != added) _changed(id, added, merged);
       }
     }
     for (final id in _changedEarly) {
@@ -184,14 +193,15 @@ class InventoryManager implements EngineService {
       value is num && value.isFinite ? value : 0;
 
   Future<void> _save(String id) async {
-    final key = ServiceStore.quote(id);
     final quantity = getQuantity(id);
     final updated = await _store.execute(
-      'UPDATE $_kTable SET quantity = $quantity WHERE item_id = $key',
+      'UPDATE $_kTable SET quantity = ? WHERE item_id = ?',
+      [quantity, id],
     );
     if (updated == 0) {
       await _store.execute(
-        'INSERT INTO $_kTable (item_id, quantity) VALUES ($key, $quantity)',
+        'INSERT INTO $_kTable (item_id, quantity) VALUES (?, ?)',
+        [id, quantity],
       );
     }
   }

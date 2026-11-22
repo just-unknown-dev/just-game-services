@@ -1,11 +1,12 @@
-## 0.1.0 (unreleased)
+## 0.1.0 - 2026-11-22
 
-The game services of just_game_engine 1.x, which built them into every engine. From just_game_engine 2.0.0 they live here, and a game opts in to the ones it uses. Requires just_game_engine `^2.0.0` and Flutter 3.47.1.
+The game services of just_game_engine 1.x, which built them into every engine. From just_game_engine 2.0.0 they live here, and a game opts in to the ones it uses. Requires just_game_engine `^2.1.0` (the first on just_database 2.0) and Flutter 3.47.1.
 
 - `AchievementManager`, `AuthManager`, `LeaderboardManager`, `CurrencyManager`, `InventoryManager` and `AdsManager` are `EngineService`s: list them in `EngineConfig.services` (or `engine.services.add`) and the engine starts and stops them. `engine.achievements`, `engine.auth`, `engine.leaderboard`, `engine.currency`, `engine.inventory` and `engine.ads` are getters of the extension `EngineGameServices` on `GameEngine`, over `engine.service<T>()`; they throw a `StateError` naming the fix when the engine has no such service.
 - `bindWorld`, `initialize` and `dispose` became `start(ServiceContext)` and `stop()`, called by the engine. `define` and `registerProvider` work before or after the service starts. `AdsManager.initialize({consent})` is unchanged and still yours to call. Achievements, auth and leaderboards say whether they have started (`isStarted`).
-- Storage: `ServiceStorage.persistent([name])` (default: `jge_engine`, the 1.x file), `.memory([name])`, `.none()`. The services that name one storage share one database, opened by the first to start and closed after the last one stops (1.x opened it three times and never closed it). A persistent database is shared by every engine in the app that names it, through just_database's `DatabaseManager`, as in 1.x.
+- Storage: `ServiceStorage.persistent([name])` (default: `jge_engine`, the 1.x file), `.memory([name])`, `.none()`. The services that name one storage share one database, opened by the first to start and closed after the last one stops (1.x opened it three times and never closed it). A persistent database is shared by every engine in the app that names it, and by other code that opens it: just_database keeps one instance per name. The services hold a reference of their own, so code that opens and closes it through `DatabaseManager`, such as just_database's workbench, cannot close it under them. A memory database stays one engine's own (just_database knows it as `<name>-memory<n>`), and never clashes with a file of the same name.
 - `GameServices.all({storage})` — the six services, as 1.x had them.
+- Saves through just_database 2.0: the `jge_engine` file is in the app's support directory, and a 1.x file is copied there from the documents directory the first time it is opened (moved on Android and iOS).
 
 ### Breaking, from 1.x
 - `AdsManager`'s signals are nouns: `isInitialized` → `sdkReady`, `isInterstitialReady` → `interstitialReady`, `isRewardedReady` → `rewardedReady`, `isAppOpenReady` → `appOpenReady`.
@@ -18,14 +19,18 @@ The game services of just_game_engine 1.x, which built them into every engine. F
 - `flush()` on `AchievementManager`, `CurrencyManager` and `InventoryManager`: writes what changed now.
 - `InventoryItem.defaultMaxStack` (999999), the stack of an item never defined.
 - `RewardedAdResult`.
+- `JustAdSize` equals another of the same width and height.
 - `ServiceDatabases.isFileOpen(name)`, for tests.
 - An example, `example/main.dart`.
 
 ### Changed
-- Changes are coalesced: a service notes what changed and writes it a quarter of a second later, one statement or two per changed achievement, currency or item, and when it stops. just_database rewrites its whole file after every statement, so 50 coins picked up in a second cost one write instead of 100.
+- Changes are coalesced: a service notes what changed and writes it a quarter of a second later, one statement or two per changed achievement, currency or item, and when it stops. just_database saves its whole file after a statement that changes it, so 50 coins picked up in a second cost one statement instead of 50. Values are bound to the statements as parameters.
+- A balance, quantity or achievement progress changed while the service starts fires its event again once merged with what was saved (10 coins added during start, with 100 saved: a `CurrencyChangedEvent` from 10 to 110), so the game shows what it comes to.
 - A failed SQL statement is a failure: just_database reports one as a result, not an exception, and the services used to read it as "no row". A save that fails is reported (`CurrencyManager: save failed for coins (…)`). A service whose saved data cannot be read reports it, saves nothing that session, and leaves the saved data as it was.
-- `AchievementManager.registerProvider` on a started service disposes the old provider before it initializes the new one. A provider hears of achievements only once it is initialized; what changed before is reported to it right after.
-- `AdsManager.registerProvider` also resets the ready signals: the new provider has loaded nothing.
+- `registerProvider` on a started `AchievementManager`, `AuthManager` or `LeaderboardManager` disposes the old provider before it initializes the new one, one replacement after another: a provider is disposed only once its `initialize` has finished, one replaced before its turn is never initialized, and stopping the service waits for both. Sign-in and leaderboard calls made meanwhile wait for the new provider. A provider hears of achievements only once it is initialized; what changed before is reported to it right after.
+- `AdsManager.registerProvider` also resets the ready signals: the new provider has loaded nothing. A load or an `initialize` that finishes after another provider was registered, or after the service stopped, readies nothing.
+- `AdsManager.initialize` called while one is running waits for it, instead of initializing the provider again.
+- `AdsManager.stop()` disposes the provider and sets `sdkReady` and the ready signals to false, instead of disposing the signals: an engine whose `initialize()` failed can be initialized again, which starts its services again, and then `initialize` starts the SDK again.
 - Sign-in, unlock and score lines are logged only in debug builds, and the player's display name never is.
 
 ### Fixed
@@ -34,7 +39,7 @@ The game services of just_game_engine 1.x, which built them into every engine. F
 - Saving a new currency while another save ran failed with a concurrent modification, and every change rewrote every balance.
 - `incrementProgress` and `setProgress` ignore, and report, amounts that are not finite. A NaN amount used to unlock the achievement.
 - `AdsManager.showRewardedAd` fired `AdShownEvent`, and loaded the next ad, when no ad was shown.
-- A provider whose calls throw no longer raises uncaught async errors (achievement unlocks and progress, provider changes in all four services), and an ad provider whose `dispose` or `show…` throws no longer throws at the caller.
+- A provider whose calls throw no longer raises uncaught async errors (achievement unlocks and progress, provider changes in all four services), and an ad provider whose `dispose` or `show…` throws no longer throws at the caller. `AuthManager.isSignedIn`, `currentUser` and `signOut` report what the provider's `isSignedIn` or `currentUser` throws, instead of throwing it.
 - A balance or quantity added past the 64-bit limit wrapped to 0; it now fills up to the maximum.
 
 ### Removed

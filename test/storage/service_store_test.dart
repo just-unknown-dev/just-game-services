@@ -50,10 +50,10 @@ class _Saver implements EngineService {
     try {
       await gate?.future;
       if (key == 'bad') throw StateError('no room for bad');
-      final k = ServiceStore.quote(key);
       final v = values[key];
-      if (await store.execute('UPDATE kv SET v = $v WHERE k = $k') == 0) {
-        await store.execute('INSERT INTO kv (k, v) VALUES ($k, $v)');
+      if (await store.execute('UPDATE kv SET v = ? WHERE k = ?', [v, key]) ==
+          0) {
+        await store.execute('INSERT INTO kv (k, v) VALUES (?, ?)', [key, v]);
       }
     } finally {
       _active--;
@@ -77,7 +77,7 @@ void main() {
         isA<StateError>().having(
           (e) => e.message,
           'message',
-          allOf(contains('does not exist'), contains('INSERT INTO missing')),
+          allOf(contains('no such table'), contains('INSERT INTO missing')),
         ),
       ),
     );
@@ -171,8 +171,14 @@ void main() {
     expect(ServiceDatabases.of(engine.context).isOpen(memory), isFalse);
   });
 
-  test('quote makes an SQL string of anything', () {
-    expect(ServiceStore.quote('coins'), "'coins'");
-    expect(ServiceStore.quote("it's"), "'it''s'");
+  test('a key is saved as it is, quotes and all', () async {
+    final (engine, saver) = await started();
+    saver.set("it's", 1);
+    saver.set("'; DROP TABLE kv; --", 2);
+    await saver.store.flush();
+    expect(await rowsOf(engine, memory, 'kv'), [
+      {'k': "'; DROP TABLE kv; --", 'v': 2},
+      {'k': "it's", 'v': 1},
+    ]);
   });
 }

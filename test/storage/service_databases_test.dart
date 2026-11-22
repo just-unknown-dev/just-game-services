@@ -1,6 +1,7 @@
 // The databases the services share: per engine in memory, per file on disk.
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:just_database/just_database.dart';
 import 'package:just_game_engine/just_game_engine.dart';
 import 'package:just_game_services/just_game_services.dart';
 
@@ -8,7 +9,7 @@ import '../support/services_harness.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(useTemporaryDocuments);
+  setUpAll(useTemporaryFolders);
 
   test(
     'the services share one database, closed after the last one stops',
@@ -46,6 +47,36 @@ void main() {
     await ServiceDatabases.of(a.context).release(memory);
     await ServiceDatabases.of(b.context).release(memory);
   });
+
+  test(
+    'a memory database and a file of the same name are kept apart',
+    () async {
+      final name = newPersistentStorage().name;
+      final onDisk = await engineWith([
+        CurrencyManager(storage: ServiceStorage.persistent(name)),
+      ]);
+      final inMemory = await engineWith([
+        CurrencyManager(storage: ServiceStorage.memory(name)),
+      ]);
+      onDisk.currency.add('coins', 5);
+      inMemory.currency.add('coins', 2);
+      await onDisk.currency.flush();
+      await inMemory.currency.flush();
+
+      expect(
+        await rowsOf(onDisk, ServiceStorage.persistent(name), 'jge_currency'),
+        [
+          {'currency_id': 'coins', 'balance': 5},
+        ],
+      );
+      expect(
+        await rowsOf(inMemory, ServiceStorage.memory(name), 'jge_currency'),
+        [
+          {'currency_id': 'coins', 'balance': 2},
+        ],
+      );
+    },
+  );
 
   test('a persistent database is shared by every engine that names it, '
       'and closed after the last one lets go', () async {
@@ -96,7 +127,6 @@ void main() {
     final a = await engineWith([CurrencyManager(storage: storage)]);
     a.currency.add('gems', 3);
     await a.currency.flush();
-    await settleFileWrites();
     await a.dispose();
     expect(ServiceDatabases.isFileOpen(storage.name), isFalse);
 
@@ -104,7 +134,7 @@ void main() {
     expect(b.currency.getBalance('gems'), 3);
   });
 
-  test('one opened again while it closes waits for its file', () async {
+  test('one opened again while it closes holds what was written', () async {
     final storage = newPersistentStorage();
     final first = EngineContext();
     final second = EngineContext();
@@ -119,16 +149,30 @@ void main() {
       isTrue,
     );
     expect((await db.execute("INSERT INTO t (id) VALUES ('a')")).success, true);
-    await settleFileWrites();
     final closing = ServiceDatabases.of(first).release(storage);
 
     final again = (await ServiceDatabases.of(second).acquire(storage))!;
     addTearDown(() => ServiceDatabases.of(second).release(storage));
     await closing;
-    expect(again, isNot(same(db)));
     expect(again.isOpen, isTrue);
     expect((await again.query('SELECT id FROM t')).rows, [
       {'id': 'a'},
+    ]);
+  });
+
+  test('a database closed by other code stays open for the services', () async {
+    final storage = newPersistentStorage();
+    final engine = await engineWith([CurrencyManager(storage: storage)]);
+    // What just_database's workbench does when it opens and closes it.
+    await DatabaseManager.open(storage.name);
+    await DatabaseManager.close(storage.name);
+
+    final log = captureLog('failed');
+    engine.currency.add('coins', 4);
+    await engine.currency.flush();
+    expect(log, isEmpty);
+    expect(await rowsOf(engine, storage, 'jge_currency'), [
+      {'currency_id': 'coins', 'balance': 4},
     ]);
   });
 
@@ -148,6 +192,19 @@ void main() {
       expect(ServiceDatabases.isFileOpen(storage.name), isFalse);
     },
   );
+
+  test('a storage whose name just_database refuses is reported, and the '
+      'services work from memory', () async {
+    final log = captureLog('unavailable');
+    const storage = ServiceStorage.persistent('my save');
+    final engine = await engineWith([CurrencyManager(storage: storage)]);
+    expect(log, [
+      contains('ServiceStorage.persistent(my save) is unavailable'),
+    ]);
+    engine.currency.add('coins', 2);
+    await engine.currency.flush();
+    expect(engine.currency.getBalance('coins'), 2);
+  });
 
   test('without storage there is no database, and the services work from '
       'memory', () async {

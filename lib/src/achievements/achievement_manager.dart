@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:just_game_engine/just_game_engine.dart';
 
+import '../providers/providers.dart';
 import '../storage/service_store.dart';
 import '../storage/storage.dart';
 import 'achievement.dart';
@@ -51,8 +52,17 @@ class AchievementManager implements EngineService {
   AchievementManager({
     ServiceStorage storage = const ServiceStorage.persistent(),
   }) {
-    _store = ServiceStore(storage, owner: 'AchievementManager', save: _save);
+    _store = ServiceStore(storage, owner: _owner, save: _save);
+    _providers = ProviderLifecycle(
+      NoOpAchievementProvider(),
+      owner: _owner,
+      initialize: (p) => p.initialize(),
+      dispose: (p) => p.dispose(),
+      onReady: _ready,
+    );
   }
+
+  static const String _owner = 'AchievementManager';
 
   static const String _kTable = 'jge_achievements';
 
@@ -69,15 +79,9 @@ class AchievementManager implements EngineService {
   final Set<String> _changedEarly = {};
   final Set<String> _setEarly = {};
 
-  AchievementProvider _provider = NoOpAchievementProvider();
-
-  /// Whether [start] has initialized a provider: from then on, one
-  /// registered replaces it at once.
-  bool _providerStarted = false;
-
-  /// Whether [_provider] is initialized. Until it is, the achievements it
-  /// would be told about wait in [_toReport].
-  bool _providerReady = false;
+  /// The platform provider. Until it is ready, the achievements it would
+  /// be told about wait in [_toReport].
+  late final ProviderLifecycle<AchievementProvider> _providers;
   final Set<String> _toReport = {};
 
   late final ServiceStore _store;
@@ -113,21 +117,15 @@ class AchievementManager implements EngineService {
   ///
   /// Before the service starts it is only kept, and initialized when it
   /// does; after, the previous provider is disposed, then this one
-  /// initialized, without waiting. A provider that throws is reported.
+  /// initialized, without waiting. Replacements are made one after
+  /// another: a provider is disposed only once its initialize has
+  /// finished, and one replaced before its turn is never initialized. A
+  /// provider that throws is reported.
   ///
   /// A provider is told about achievements only once it is initialized;
   /// what changes before then is told to it right after.
-  void registerProvider(AchievementProvider provider) {
-    final previous = _provider;
-    _provider = provider;
-    if (!_providerStarted) return;
-    _providerReady = false;
-    unawaited(() async {
-      await _guarded('dispose', previous.dispose);
-      await _guarded('init', provider.initialize);
-      if (identical(provider, _provider) && _providerStarted) _ready();
-    }());
-  }
+  void registerProvider(AchievementProvider provider) =>
+      _providers.replace(provider);
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -138,16 +136,7 @@ class AchievementManager implements EngineService {
   Future<void> start(ServiceContext context) async {
     _context = context;
     await _load(context);
-    var provider = _provider;
-    await _guarded('init', provider.initialize);
-    // Replaced while it initialized: the latest is the one to start.
-    while (!identical(provider, _provider)) {
-      await _guarded('dispose', provider.dispose);
-      provider = _provider;
-      await _guarded('init', provider.initialize);
-    }
-    _providerStarted = true;
-    _ready();
+    await _providers.start();
   }
 
   /// Disposes the provider, writes what changed and lets go of its storage.
@@ -155,9 +144,7 @@ class AchievementManager implements EngineService {
   @override
   Future<void> stop() async {
     _context = null;
-    _providerStarted = false;
-    _providerReady = false;
-    await _guarded('dispose', _provider.dispose);
+    await _providers.stop();
     await _store.close();
   }
 
@@ -262,28 +249,33 @@ class AchievementManager implements EngineService {
   }
 
   void _reportUnlock(Achievement a) {
-    if (!_providerReady) {
+    if (!_providers.isReady) {
       _toReport.add(a.id);
       return;
     }
-    final id = a.id;
-    unawaited(_guarded('unlock', () => _provider.unlockAchievement(id)));
+    final (id, provider) = (a.id, _providers.current);
+    unawaited(
+      _providers.guarded('unlock', () => provider.unlockAchievement(id)),
+    );
   }
 
   void _reportProgress(Achievement a) {
-    if (!_providerReady) {
+    if (!_providers.isReady) {
       _toReport.add(a.id);
       return;
     }
     final (id, percent) = (a.id, a.percentComplete);
+    final provider = _providers.current;
     unawaited(
-      _guarded('progress', () => _provider.reportProgress(id, percent)),
+      _providers.guarded(
+        'progress',
+        () => provider.reportProgress(id, percent),
+      ),
     );
   }
 
   /// The provider is initialized: tells it what changed before.
   void _ready() {
-    _providerReady = true;
     final ids = List.of(_toReport);
     _toReport.clear();
     for (final id in ids) {
@@ -291,15 +283,6 @@ class AchievementManager implements EngineService {
       if (a == null) continue;
       if (a.type == AchievementType.progress) _reportProgress(a);
       if (a.isUnlocked) _reportUnlock(a);
-    }
-  }
-
-  /// Runs [call] on the provider; what it throws is reported, never thrown.
-  Future<void> _guarded(String what, Future<void> Function() call) async {
-    try {
-      await call();
-    } catch (e) {
-      debugPrint('AchievementManager: provider $what failed ($e)');
     }
   }
 
@@ -331,7 +314,8 @@ class AchievementManager implements EngineService {
 
   /// Applies what was saved. An achievement changed before keeps that: an
   /// unlock stays, progress added counts on top of the saved, progress set
-  /// replaces it; and it is saved again.
+  /// replaces it; and it is saved again. The game, told of that progress
+  /// as it was made, is told what it comes to.
   void _merge(List<Map<String, dynamic>> rows) {
     final saved = <String, _Saved>{
       for (final row in rows)
@@ -350,15 +334,17 @@ class AchievementManager implements EngineService {
       if (s != null) {
         // Unlocked in an earlier session: nothing to tell the provider.
         if (s.unlocked) _toReport.remove(a.id);
+        final before = a.progress;
         final progress = _setEarly.contains(a.id)
             ? a.progress
             : s.progress + a.progress;
         _apply(a, s.unlocked || a.isUnlocked, progress);
-        if (!a.isUnlocked &&
-            a.type == AchievementType.progress &&
-            a.progress >= a.goal) {
-          a.isUnlockedInternal = true;
-          _notifyUnlocked(a);
+        if (!a.isUnlocked && a.type == AchievementType.progress) {
+          if (a.progress != before) _notifyProgress(a);
+          if (a.progress >= a.goal) {
+            a.isUnlockedInternal = true;
+            _notifyUnlocked(a);
+          }
         }
         if (s.unlocked == a.isUnlocked && s.progress == a.progress) continue;
       }
@@ -373,17 +359,16 @@ class AchievementManager implements EngineService {
   Future<void> _save(String id) async {
     final a = _achievements[id];
     if (a == null) return;
-    final key = ServiceStore.quote(id);
     final unlocked = a.isUnlocked ? 1 : 0;
     final progress = a.progress;
     final updated = await _store.execute(
-      'UPDATE $_kTable SET unlocked = $unlocked, progress = $progress '
-      'WHERE id = $key',
+      'UPDATE $_kTable SET unlocked = ?, progress = ? WHERE id = ?',
+      [unlocked, progress, id],
     );
     if (updated == 0) {
       await _store.execute(
-        'INSERT INTO $_kTable (id, unlocked, progress) '
-        'VALUES ($key, $unlocked, $progress)',
+        'INSERT INTO $_kTable (id, unlocked, progress) VALUES (?, ?, ?)',
+        [id, unlocked, progress],
       );
     }
   }

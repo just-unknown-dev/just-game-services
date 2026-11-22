@@ -19,6 +19,7 @@ pubspec_overrides.yaml
 .git/
 .gitignore
 .gitattributes
+.github/
 
 # For contributors, not for games that use the package
 CONTRIBUTING.md

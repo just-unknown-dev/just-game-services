@@ -1,5 +1,7 @@
 // Sign-in: the signed-in player, its events, and a platform provider.
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_game_services/just_game_services.dart';
 
@@ -45,6 +47,28 @@ class _Provider implements AuthProvider {
 
   @override
   Future<void> dispose() async => _call('dispose');
+}
+
+/// A provider whose initialize waits for [gate].
+class _SlowProvider extends _Provider {
+  _SlowProvider(this.gate);
+
+  final Completer<void> gate;
+
+  @override
+  Future<void> initialize() async {
+    calls.add('initialize');
+    await gate.future;
+  }
+}
+
+/// A provider whose getters throw.
+class _BrokenGetters extends _Provider {
+  @override
+  bool get isSignedIn => throw StateError('isSignedIn: offline');
+
+  @override
+  AuthUser? get currentUser => throw StateError('currentUser: offline');
 }
 
 void main() {
@@ -114,5 +138,34 @@ void main() {
     await pumpEventQueue();
     expect(first.calls, ['initialize', 'dispose']);
     expect(second.calls, ['initialize']);
+  });
+
+  test('a provider whose getters throw is reported, never thrown', () async {
+    final log = captureLog('AuthManager: ');
+    final engine = await engineWith([
+      AuthManager()..registerProvider(_BrokenGetters()),
+    ]);
+    expect(engine.auth.isSignedIn, isFalse);
+    expect(engine.auth.currentUser, isNull);
+    await engine.auth.signOut();
+    expect(log, [
+      contains('provider isSignedIn failed'),
+      contains('provider currentUser failed'),
+      contains('signOut failed'),
+    ]);
+  });
+
+  test('signing in waits for a provider still starting', () async {
+    final gate = Completer<void>();
+    final slow = _SlowProvider(gate);
+    final engine = await engineWith([AuthManager()]);
+    engine.auth.registerProvider(slow);
+    final signingIn = engine.auth.signIn();
+    await pumpEventQueue();
+    expect(slow.calls, ['initialize']);
+
+    gate.complete();
+    expect((await signingIn)?.uid, 'u1');
+    expect(slow.calls, ['initialize', 'signIn']);
   });
 }

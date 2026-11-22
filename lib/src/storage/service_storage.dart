@@ -11,9 +11,17 @@ enum _Kind { persistent, memory, none }
 /// (`ServiceDatabases`). A [ServiceStorage.memory] database belongs to one
 /// engine. A [ServiceStorage.persistent] one is a file on the device, so
 /// every engine in the app that names it shares it.
+///
+/// A name is one just_database accepts: 1 to 128 letters, digits, `_`, `.`
+/// or `-`, not starting with `.` or `-` (`JustDatabase.nameProblem` says
+/// what is wrong with one). A storage of another name cannot be opened,
+/// which its services report as they start; they then work from memory.
 final class ServiceStorage {
-  /// On disk, in the database called [name]. The default, `jge_engine`, is
-  /// the file just_game_engine 1.x saved to, so saved progress carries over.
+  /// On disk, in the database called [name]: a file in the app's support
+  /// directory (IndexedDB on the web). The default, `jge_engine`, is the
+  /// database just_game_engine 1.x saved to, so saved progress carries
+  /// over; just_database 2.0 brings a 1.x file over from the documents
+  /// directory the first time it is opened.
   const ServiceStorage.persistent([this.name = 'jge_engine'])
     : _kind = _Kind.persistent;
 

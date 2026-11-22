@@ -1,5 +1,7 @@
 // Ads: the SDK, loading and showing each format, signals and events.
 
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_game_engine/just_game_engine.dart';
@@ -22,6 +24,9 @@ class _Provider implements AdsProvider {
   /// The calls that throw.
   final Set<String> failing = {};
 
+  /// What initialize and the loads wait for, when set.
+  Completer<void>? gate;
+
   bool _interstitial = false, _rewarded = false, _appOpen = false;
 
   void _call(String call) {
@@ -30,8 +35,10 @@ class _Provider implements AdsProvider {
   }
 
   @override
-  Future<void> initialize({ConsentConfig? consent}) async =>
-      _call('initialize');
+  Future<void> initialize({ConsentConfig? consent}) async {
+    _call('initialize');
+    await gate?.future;
+  }
 
   @override
   Future<BannerAdInstance?> createBannerAd(BannerAdConfig config) async {
@@ -42,6 +49,7 @@ class _Provider implements AdsProvider {
   @override
   Future<void> preloadInterstitialAd(String adUnitId) async {
     _call('load interstitial $adUnitId');
+    await gate?.future;
     _interstitial = loads;
   }
 
@@ -92,6 +100,19 @@ class _Provider implements AdsProvider {
 
   @override
   void dispose() => _call('dispose');
+}
+
+/// A service that runs [onStart] as it starts.
+class _Hook implements EngineService {
+  _Hook(this.onStart);
+
+  final Future<void> Function() onStart;
+
+  @override
+  Future<void> start(ServiceContext context) => onStart();
+
+  @override
+  Future<void> stop() async {}
 }
 
 void main() {
@@ -265,4 +286,85 @@ void main() {
     expect('${JustAdSize.adaptive}', 'adaptive');
     expect(JustAdSize.mediumRectangle.isAdaptive, isFalse);
   });
+
+  test('initialize called again while it runs waits for that one', () async {
+    provider.gate = Completer<void>();
+    final first = engine.ads.initialize();
+    final second = engine.ads.initialize();
+    provider.gate!.complete();
+    await Future.wait([first, second]);
+    expect(provider.calls, ['initialize']);
+    expect(engine.ads.sdkReady.value, isTrue);
+  });
+
+  test('an initialize that failed is tried again', () async {
+    provider.failing.add('initialize');
+    await engine.ads.initialize();
+    provider.failing.clear();
+    await engine.ads.initialize();
+    expect(provider.calls, ['initialize', 'initialize']);
+    expect(engine.ads.sdkReady.value, isTrue);
+  });
+
+  test(
+    'a load that finishes after another provider came readies nothing',
+    () async {
+      provider.gate = Completer<void>();
+      final loading = engine.ads.preloadInterstitialAd('i1');
+      final next = _Provider();
+      engine.ads.registerProvider(next);
+      provider.gate!.complete();
+      await loading;
+      expect(engine.ads.interstitialReady.value, isFalse);
+      expect(events, isEmpty);
+    },
+  );
+
+  test('an engine that initializes again starts the SDK again', () async {
+    final again = _Provider();
+    final ads = AdsManager()..registerProvider(again);
+    var fail = true;
+    final second = Engine(
+      config: EngineConfig(
+        services: [
+          ads,
+          _Hook(() async {
+            await ads.initialize();
+            if (fail) throw StateError('not this time');
+          }),
+        ],
+      ),
+    );
+    addTearDown(second.dispose);
+    await expectLater(second.initialize(), throwsA(isA<EngineInitException>()));
+    expect(ads.sdkReady.value, isFalse, reason: 'stopped');
+
+    fail = false;
+    await second.initialize();
+    expect(ads.sdkReady.value, isTrue);
+    expect(again.calls, ['initialize', 'dispose', 'initialize']);
+  });
+
+  test('JustAdSize equals another of its width and height', () {
+    expect(const JustAdSize(width: 320, height: 50), JustAdSize.banner);
+    expect(
+      const JustAdSize(width: 320, height: 50).hashCode,
+      JustAdSize.banner.hashCode,
+    );
+    expect(JustAdSize.banner, isNot(JustAdSize.largeBanner));
+  });
+
+  test(
+    'an SDK or a load still starting when it stops readies nothing',
+    () async {
+      provider.gate = Completer<void>();
+      final initializing = engine.ads.initialize();
+      final loading = engine.ads.preloadInterstitialAd('i1');
+      final disposing = engine.dispose();
+      provider.gate!.complete();
+      await Future.wait([initializing, loading, disposing]);
+      expect(engine.ads.sdkReady.value, isFalse);
+      expect(engine.ads.interstitialReady.value, isFalse);
+    },
+  );
 }

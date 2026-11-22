@@ -10,7 +10,7 @@ These were built into just_game_engine 1.x, created for every engine whether a g
 
 ```yaml
 dependencies:
-  just_game_engine: ^2.0.0
+  just_game_engine: ^2.1.0
   just_game_services: ^0.1.0
 ```
 
@@ -47,13 +47,13 @@ All six at once, as 1.x had them: `EngineConfig(services: GameServices.all())`.
 
 ## Platforms
 
-Achievements, sign-in, leaderboards and ads reach a platform (Play Games, Game Center, an ad network) through a provider: `AchievementProvider`, `AuthProvider`, `LeaderboardProvider`, `AdsProvider`. The defaults do nothing, so every service works without a platform. A provider lives in its own package, and `registerProvider` connects it, before or after the service starts. What a provider throws is reported, never thrown at the game.
+Achievements, sign-in, leaderboards and ads reach a platform (Play Games, Game Center, an ad network) through a provider: `AchievementProvider`, `AuthProvider`, `LeaderboardProvider`, `AdsProvider`. The defaults do nothing, so every service works without a platform. A provider lives in its own package, and `registerProvider` connects it, before or after the service starts. A provider replaced on a started service is disposed once its `initialize` has finished, and calls made meanwhile wait for the new one. What a provider throws is reported, never thrown at the game.
 
 ## Storage
 
-Achievements, currency and inventory save to the `jge_engine` database on disk — the file just_game_engine 1.x used, so saved progress carries over. Pass `storage:` to keep it elsewhere, in memory (`ServiceStorage.memory()`, for tests) or nowhere (`ServiceStorage.none()`).
+Achievements, currency and inventory save to the `jge_engine` database on disk — the database just_game_engine 1.x used, so saved progress carries over. It is a file in the app's support directory (IndexedDB on the web); just_database copies a 1.x file there from the documents directory the first time it is opened. Pass `storage:` to keep it elsewhere, in memory (`ServiceStorage.memory()`, for tests) or nowhere (`ServiceStorage.none()`).
 
-- The services that name one storage share one database: it is opened when the first of them starts and closed when the last one stops. A database on disk is one file, so every engine in the app that names it shares it.
-- Starting a service reads what was saved. Changes made before that are kept, not overwritten: what was added counts on top of what was saved, and a value set outright replaces it.
+- The services that name one storage share one database: it is opened when the first of them starts and closed when the last one stops. A database on disk is one file, so every engine in the app that names it shares it, and so does other code that opens it, such as just_database's workbench. A database in memory is one engine's own.
+- Starting a service reads what was saved. Changes made before that are kept, not overwritten: what was added counts on top of what was saved, and a value set outright replaces it. A value the merge changes fires its event again: 10 coins added during start, with 100 saved, fire a `CurrencyChangedEvent` from 10 to 110.
 - Changes are written a moment later (a quarter of a second), together, and when the service stops. `flush()` writes them at once, for example when the app goes to the background.
 - A storage that fails is reported, and the service carries on in memory. One whose saved data cannot be read is left as it is: that session saves nothing to it.

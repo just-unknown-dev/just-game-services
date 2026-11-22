@@ -196,4 +196,27 @@ void main() {
       {'currency_id': 'coins'},
     ]);
   });
+
+  test('a change made while it starts is told to the game once merged '
+      'with the saved', () async {
+    final context = await contextWithSaved(memory, [
+      currencyTable,
+      "INSERT INTO jge_currency (currency_id, balance) VALUES ('coins', 100)",
+    ]);
+    final engine = await engineWith([], context: context);
+    final changes = <String>[];
+    engine.world.events.on<CurrencyChangedEvent>(
+      (e) =>
+          changes.add('${e.currencyId} ${e.previousBalance}->${e.newBalance}'),
+    );
+    final manager = CurrencyManager(storage: memory);
+    final starting = engine.services.add(manager);
+    manager
+      ..add('coins', 10)
+      ..add('gems', 3);
+    await starting;
+
+    expect(manager.getBalance('coins'), 110);
+    expect(changes, ['coins 0->10', 'gems 0->3', 'coins 10->110']);
+  });
 }

@@ -21,8 +21,10 @@ import 'currency_events.dart';
 /// A balance is from 0 to 2,147,483,647. Starting the service reads the
 /// saved balances. Changes made before that are kept, not overwritten: what
 /// was added counts on top of what was saved, and [setBalance] replaces it.
-/// Until then, a balance holds only those changes. Changes are written to
-/// [storage] a moment later, together; [flush] writes them at once.
+/// Until then, a balance holds only those changes; a [CurrencyChangedEvent]
+/// tells the game what one comes to once merged with what was saved.
+/// Changes are written to [storage] a moment later, together; [flush]
+/// writes them at once.
 class CurrencyManager implements EngineService {
   /// Saves to [storage] — the `jge_engine` database on disk by default.
   CurrencyManager({
@@ -129,6 +131,10 @@ class CurrencyManager implements EngineService {
     } else {
       _changedEarly.add(id);
     }
+    _changed(id, previous, next);
+  }
+
+  void _changed(String id, int previous, int next) {
     _context?.events.fire(
       CurrencyChangedEvent(
         currencyId: id,
@@ -140,6 +146,8 @@ class CurrencyManager implements EngineService {
 
   static int _clamp(num value) => value.clamp(0, _kMax).toInt();
 
+  /// Applies the saved balances. One changed before keeps that change, and
+  /// is saved again; the game, told of the change, is told what it comes to.
   void _merge(List<Map<String, dynamic>> rows) {
     final saved = <String>{};
     for (final row in rows) {
@@ -156,6 +164,7 @@ class CurrencyManager implements EngineService {
             : (added >= _kMax - balance ? _kMax : balance + added);
         _balances[id] = merged;
         if (merged != balance) _store.markChanged(id);
+        if (merged != added) _changed(id, added, merged);
       }
     }
     for (final id in _changedEarly) {
@@ -167,14 +176,15 @@ class CurrencyManager implements EngineService {
       value is num && value.isFinite ? value : 0;
 
   Future<void> _save(String id) async {
-    final key = ServiceStore.quote(id);
     final balance = getBalance(id);
     final updated = await _store.execute(
-      'UPDATE $_kTable SET balance = $balance WHERE currency_id = $key',
+      'UPDATE $_kTable SET balance = ? WHERE currency_id = ?',
+      [balance, id],
     );
     if (updated == 0) {
       await _store.execute(
-        'INSERT INTO $_kTable (currency_id, balance) VALUES ($key, $balance)',
+        'INSERT INTO $_kTable (currency_id, balance) VALUES (?, ?)',
+        [id, balance],
       );
     }
   }

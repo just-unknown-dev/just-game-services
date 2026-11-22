@@ -1,5 +1,7 @@
 // Achievements: unlocking, progress, saving, and a platform provider.
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_game_engine/just_game_engine.dart';
 import 'package:just_game_services/just_game_services.dart';
@@ -42,6 +44,19 @@ class _RegisteringProvider extends _Provider {
   Future<void> initialize() async {
     await super.initialize();
     onInitialize();
+  }
+}
+
+/// A provider whose initialize waits for [gate].
+class _SlowProvider extends _Provider {
+  _SlowProvider(this.gate);
+
+  final Completer<void> gate;
+
+  @override
+  Future<void> initialize() async {
+    calls.add('initialize');
+    await gate.future;
   }
 }
 
@@ -491,5 +506,118 @@ void main() {
     engine.achievements.unlock('first_win');
     await engine.achievements.flush();
     expect(log, [startsWith('AchievementManager: save failed for first_win')]);
+  });
+
+  test('progress made while it starts is told to the game once merged '
+      'with the saved', () async {
+    final context = await contextWithSaved(memory, _saved);
+    final engine = await engineWith([], context: context);
+    final percents = <double>[];
+    engine.world.events.on<AchievementProgressUpdatedEvent>(
+      (e) => percents.add(e.percentComplete),
+    );
+    final manager = AchievementManager(storage: memory)..define(_coins());
+    final starting = engine.services.add(manager);
+    manager.incrementProgress('coins', 5);
+    await starting;
+
+    expect(manager.getAchievement('coins')!.progress, 45);
+    expect(percents, [5.0, 45.0]);
+  });
+
+  test(
+    'a provider is disposed only once its initialize has finished',
+    () async {
+      final first = _Provider();
+      final gate = Completer<void>();
+      final second = _SlowProvider(gate);
+      final third = _Provider();
+      final engine = await engineWith([
+        AchievementManager(storage: memory)..registerProvider(first),
+      ]);
+      engine.achievements.registerProvider(second);
+      await pumpEventQueue();
+      engine.achievements.registerProvider(third);
+      await pumpEventQueue();
+      expect(second.calls, ['initialize']);
+      expect(third.calls, isEmpty, reason: 'it waits for the second');
+
+      gate.complete();
+      await pumpEventQueue();
+      expect(first.calls, ['initialize', 'dispose']);
+      expect(second.calls, ['initialize', 'dispose']);
+      expect(third.calls, ['initialize']);
+    },
+  );
+
+  test('a provider replaced before its turn is never started', () async {
+    final first = _Provider();
+    final second = _Provider();
+    final third = _Provider();
+    final engine = await engineWith([
+      AchievementManager(storage: memory)..registerProvider(first),
+    ]);
+    engine.achievements
+      ..registerProvider(second)
+      ..registerProvider(third);
+    await pumpEventQueue();
+    expect(first.calls, ['initialize', 'dispose']);
+    expect(second.calls, isEmpty);
+    expect(third.calls, ['initialize']);
+  });
+
+  test('stopping while a provider starts disposes it once it has', () async {
+    final gate = Completer<void>();
+    final slow = _SlowProvider(gate);
+    final engine = await engineWith([AchievementManager(storage: memory)]);
+    engine.achievements
+      ..define(_firstWin())
+      ..registerProvider(slow)
+      ..unlock('first_win');
+    await pumpEventQueue();
+    final disposing = engine.dispose();
+    await pumpEventQueue();
+    expect(slow.calls, ['initialize']);
+
+    gate.complete();
+    await disposing;
+    expect(
+      slow.calls,
+      ['initialize', 'dispose'],
+      reason:
+          'never told of '
+          'the unlock: it was stopped as it became ready',
+    );
+  });
+
+  test('an engine that initializes again starts the provider again', () async {
+    final provider = _Provider();
+    var fail = true;
+    final engine = Engine(
+      config: EngineConfig(
+        services: [
+          AchievementManager(storage: memory)
+            ..define(_firstWin())
+            ..registerProvider(provider),
+          _Hook((_) {
+            if (fail) throw StateError('not this time');
+          }),
+        ],
+      ),
+    );
+    addTearDown(engine.dispose);
+    await expectLater(engine.initialize(), throwsA(isA<EngineInitException>()));
+    expect(provider.calls, ['initialize', 'dispose']);
+
+    fail = false;
+    await engine.initialize();
+    engine.achievements.unlock('first_win');
+    await pumpEventQueue();
+    expect(provider.calls, [
+      'initialize',
+      'dispose',
+      'initialize',
+      'unlock first_win',
+    ]);
   });
 }

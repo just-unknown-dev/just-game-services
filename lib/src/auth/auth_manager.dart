@@ -1,10 +1,10 @@
 /// The sign-in service.
 library;
 
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:just_game_engine/just_game_engine.dart';
+
+import '../providers/providers.dart';
 import 'auth_events.dart';
 import 'auth_provider.dart';
 import 'auth_user.dart';
@@ -28,8 +28,15 @@ import 'auth_user.dart';
 /// // Check state at any time:
 /// final signedIn = engine.auth.isSignedIn;
 /// ```
+///
+/// What the provider throws is reported, never thrown at the game.
 class AuthManager implements EngineService {
-  AuthProvider _provider = NoOpAuthProvider();
+  final _providers = ProviderLifecycle<AuthProvider>(
+    NoOpAuthProvider(),
+    owner: 'AuthManager',
+    initialize: (p) => p.initialize(),
+    dispose: (p) => p.dispose(),
+  );
   ServiceContext? _context;
 
   /// Whether it has been started and not stopped.
@@ -41,16 +48,10 @@ class AuthManager implements EngineService {
   ///
   /// Before the service starts it is only kept, and initialized when it
   /// does; after, the previous provider is disposed, then this one
-  /// initialized, without waiting. A provider that throws is reported.
-  void registerProvider(AuthProvider provider) {
-    final previous = _provider;
-    _provider = provider;
-    if (!isStarted) return;
-    unawaited(() async {
-      await _guarded('dispose', previous.dispose);
-      await _guarded('init', provider.initialize);
-    }());
-  }
+  /// initialized, without waiting. Replacements are made one after
+  /// another, and [signIn] and [signOut] wait for them. A provider that
+  /// throws is reported.
+  void registerProvider(AuthProvider provider) => _providers.replace(provider);
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -58,23 +59,14 @@ class AuthManager implements EngineService {
   @override
   Future<void> start(ServiceContext context) async {
     _context = context;
-    await _guarded('init', _provider.initialize);
+    await _providers.start();
   }
 
   /// Disposes the provider. Called by the engine.
   @override
   Future<void> stop() async {
     _context = null;
-    await _guarded('dispose', _provider.dispose);
-  }
-
-  /// Runs [call] on the provider; what it throws is reported, never thrown.
-  Future<void> _guarded(String what, Future<void> Function() call) async {
-    try {
-      await call();
-    } catch (e) {
-      debugPrint('AuthManager: provider $what failed ($e)');
-    }
+    await _providers.stop();
   }
 
   // ── Auth API ──────────────────────────────────────────────────────────────
@@ -84,8 +76,9 @@ class AuthManager implements EngineService {
   /// Returns the [AuthUser] on success, or `null` on failure / no provider.
   /// Fires [AuthSignedInEvent] on the world's event bus when successful.
   Future<AuthUser?> signIn() async {
+    await _providers.settled;
     try {
-      final user = await _provider.signIn();
+      final user = await _providers.current.signIn();
       if (user != null) {
         if (kDebugMode) {
           debugPrint('AuthManager: signed in (${user.platform.name})');
@@ -101,9 +94,11 @@ class AuthManager implements EngineService {
 
   /// Signs the current player out. Fires [AuthSignedOutEvent] if signed in.
   Future<void> signOut() async {
-    if (!_provider.isSignedIn) return;
+    await _providers.settled;
+    final provider = _providers.current;
     try {
-      await _provider.signOut();
+      if (!provider.isSignedIn) return;
+      await provider.signOut();
       _context?.events.fire(AuthSignedOutEvent());
       if (kDebugMode) debugPrint('AuthManager: signed out');
     } catch (e) {
@@ -114,8 +109,21 @@ class AuthManager implements EngineService {
   // ── Query ─────────────────────────────────────────────────────────────────
 
   /// The currently signed-in player, or `null` when not signed in.
-  AuthUser? get currentUser => _provider.currentUser;
+  AuthUser? get currentUser =>
+      _read('currentUser', () => _providers.current.currentUser, null);
 
   /// Whether a player is currently signed in.
-  bool get isSignedIn => _provider.isSignedIn;
+  bool get isSignedIn =>
+      _read('isSignedIn', () => _providers.current.isSignedIn, false);
+
+  /// What [read] reads from the provider; [fallback], reported, when it
+  /// throws.
+  static T _read<T>(String what, T Function() read, T fallback) {
+    try {
+      return read();
+    } catch (e) {
+      debugPrint('AuthManager: provider $what failed ($e)');
+      return fallback;
+    }
+  }
 }

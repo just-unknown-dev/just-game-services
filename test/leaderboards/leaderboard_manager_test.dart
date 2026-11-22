@@ -1,5 +1,7 @@
 // Leaderboards: definitions, scores, and a platform provider.
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_game_services/just_game_services.dart';
 
@@ -43,6 +45,19 @@ class _Provider implements LeaderboardProvider {
 
   @override
   Future<void> dispose() async => _call('dispose');
+}
+
+/// A provider whose initialize waits for [gate].
+class _SlowProvider extends _Provider {
+  _SlowProvider(this.gate);
+
+  final Completer<void> gate;
+
+  @override
+  Future<void> initialize() async {
+    calls.add('initialize');
+    await gate.future;
+  }
 }
 
 const _high = LeaderboardDefinition(id: 'high', androidLeaderboardId: 'Cgk');
@@ -138,5 +153,25 @@ void main() {
     await engine.dispose();
     expect(second.calls, ['initialize', 'dispose']);
     expect(engine.leaderboard.isStarted, isFalse);
+  });
+
+  test('a score waits for a provider still starting', () async {
+    final first = _Provider();
+    final gate = Completer<void>();
+    final slow = _SlowProvider(gate);
+    final engine = await engineWith([
+      LeaderboardManager()
+        ..define(_high)
+        ..registerProvider(first),
+    ]);
+    engine.leaderboard.registerProvider(slow);
+    final submitting = engine.leaderboard.submitScore('high', 7);
+    await pumpEventQueue();
+    expect(slow.calls, ['initialize']);
+
+    gate.complete();
+    await submitting;
+    expect(first.calls, ['initialize', 'dispose']);
+    expect(slow.calls, ['initialize', 'submit high 7']);
   });
 }

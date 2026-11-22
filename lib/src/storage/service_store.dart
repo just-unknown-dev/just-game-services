@@ -18,11 +18,11 @@ import 'service_storage.dart';
 /// statement as a result, not an exception, so unchecked, a failed save or
 /// load would pass as "no row".
 ///
-/// Changes are written together, because just_database rewrites its whole
-/// file after every statement that changes it. [markChanged] notes a key;
-/// the keys noted are written [flushDelay] later, or at [flush] or [close],
-/// each by the service's `save`, one after another. Two writes of one key
-/// never overlap, and each writes the value the key has when it runs.
+/// Changes are written together, because just_database saves its whole
+/// file after a statement that changes it. [markChanged] notes a key; the
+/// keys noted are written [flushDelay] later, or at [flush] or [close], each
+/// by the service's `save`, one after another. Two writes of one key never
+/// overlap, and each writes the value the key has when it runs.
 @internal
 final class ServiceStore {
   /// A store for the service [owner] (named in what it reports), saving to
@@ -62,16 +62,17 @@ final class ServiceStore {
     return _database != null;
   }
 
-  /// Runs [sql], a statement that changes the database, and returns how
-  /// many rows it changed. Throws a [StateError] when it fails.
-  Future<int> execute(String sql) async {
-    final result = await _db.execute(sql);
+  /// Runs [sql], a statement that changes the database, with [parameters]
+  /// bound to its `?`s, and returns how many rows it changed. Throws a
+  /// [StateError] when it fails.
+  Future<int> execute(String sql, [List<Object?>? parameters]) async {
+    final result = await _db.execute(sql, parameters);
     if (!result.success) throw StateError(_failure(result, sql));
     return result.affectedRows;
   }
 
   /// The rows [sql], a SELECT, reads. Throws a [StateError] when it fails.
-  Future<List<Map<String, dynamic>>> query(String sql) async {
+  Future<List<Map<String, Object?>>> query(String sql) async {
     final result = await _db.query(sql);
     if (!result.success) throw StateError(_failure(result, sql));
     return result.rows;
@@ -141,7 +142,4 @@ final class ServiceStore {
     _databases = null;
     await databases?.release(storage);
   }
-
-  /// [value] as an SQL string: in single quotes, with any inside doubled.
-  static String quote(String value) => "'${value.replaceAll("'", "''")}'";
 }

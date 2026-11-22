@@ -146,4 +146,24 @@ void main() {
     ]);
     expect(await rowsOf(engine, memory, 'jge_inventory'), isEmpty);
   });
+
+  test('a change made while it starts is told to the game once merged '
+      'with the saved', () async {
+    final context = await contextWithSaved(memory, [
+      inventoryTable,
+      "INSERT INTO jge_inventory (item_id, quantity) VALUES ('potion', 3)",
+    ]);
+    final engine = await engineWith([], context: context);
+    final changes = <String>[];
+    engine.world.events.on<InventoryItemChangedEvent>(
+      (e) => changes.add('${e.itemId} ${e.previousQuantity}->${e.newQuantity}'),
+    );
+    final manager = InventoryManager(storage: memory)..define(potion);
+    final starting = engine.services.add(manager);
+    manager.addItem('potion', amount: 4);
+    await starting;
+
+    expect(manager.getQuantity('potion'), 5, reason: 'kept to its stack');
+    expect(changes, ['potion 0->4', 'potion 4->5']);
+  });
 }
