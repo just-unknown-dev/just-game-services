@@ -620,4 +620,146 @@ void main() {
       'unlock first_win',
     ]);
   });
+
+  group('restore', () {
+    test('sets the state from elsewhere, firing events marked restored, and '
+        'still tells the provider', () async {
+      final provider = _Provider();
+      final engine = await engineWith([
+        AchievementManager(storage: memory)
+          ..define(_coins())
+          ..define(_firstWin())
+          ..registerProvider(provider),
+      ]);
+      final events = <String>[];
+      engine.world.events
+        ..on<AchievementUnlockedEvent>(
+          (e) => events.add('unlocked ${e.id} restored ${e.restored}'),
+        )
+        ..on<AchievementProgressUpdatedEvent>(
+          (e) => events.add(
+            'progress ${e.id} ${e.percentComplete} '
+            'restored ${e.restored}',
+          ),
+        );
+
+      engine.achievements
+        ..restore('first_win', unlocked: true, progress: 0)
+        ..restore('coins', unlocked: false, progress: 30);
+      await pumpEventQueue();
+      expect(events, [
+        'unlocked first_win restored true',
+        'progress coins 30.0 restored true',
+      ]);
+      expect(provider.calls, [
+        'initialize',
+        'unlock first_win',
+        'progress coins 30.0',
+      ]);
+      expect(await saved(engine), [
+        {'id': 'coins', 'unlocked': 0, 'progress': 30.0},
+        {'id': 'first_win', 'unlocked': 1, 'progress': 0.0},
+      ]);
+
+      // The same state again: nothing to tell.
+      events.clear();
+      engine.achievements.restore('coins', unlocked: false, progress: 30);
+      expect(events, isEmpty);
+      // Plain unlocks still say they're not restored.
+      engine.achievements.incrementProgress('coins', 70);
+      expect(events, [
+        'progress coins 100.0 restored false',
+        'unlocked coins restored false',
+      ]);
+    });
+
+    test('may lock again and lower progress, for another player', () async {
+      final context = await contextWithSaved(memory, _saved);
+      final engine = await engineWith([
+        AchievementManager(storage: memory)
+          ..define(_coins())
+          ..define(_firstWin()),
+      ], context: context);
+      final unlocked = <String>[];
+      engine.world.events.on<AchievementUnlockedEvent>(
+        (e) => unlocked.add(e.id),
+      );
+
+      engine.achievements
+        ..restore('first_win', unlocked: false, progress: 0)
+        ..restore('coins', unlocked: false, progress: 5);
+      expect(
+        engine.achievements.getAchievement('first_win')!.isUnlocked,
+        false,
+      );
+      expect(engine.achievements.getAchievement('coins')!.progress, 5);
+      expect(unlocked, isEmpty);
+      expect(await saved(engine), [
+        {'id': 'coins', 'unlocked': 0, 'progress': 5.0},
+        {'id': 'first_win', 'unlocked': 0, 'progress': 0.0},
+      ]);
+      // Locked again, it can be unlocked again.
+      engine.achievements.unlock('first_win');
+      expect(unlocked, ['first_win']);
+    });
+
+    test('progress that reaches the goal unlocks; a boolean one keeps no '
+        'progress; not finite is ignored', () async {
+      final log = captureLog('ignored');
+      final engine = await engineWith([
+        AchievementManager(storage: memory)
+          ..define(_coins(goal: 10))
+          ..define(_firstWin()),
+      ]);
+      engine.achievements
+        ..restore('coins', unlocked: false, progress: 25)
+        ..restore('first_win', unlocked: false, progress: 3)
+        ..restore('first_win', unlocked: true, progress: double.nan);
+      final coins = engine.achievements.getAchievement('coins')!;
+      expect([coins.isUnlocked, coins.progress], [true, 10]);
+      final firstWin = engine.achievements.getAchievement('first_win')!;
+      expect([firstWin.isUnlocked, firstWin.progress], [false, 0]);
+      expect(log, hasLength(1));
+    });
+
+    test('one not defined yet gets the state when it is, and is saved '
+        'meanwhile', () async {
+      final engine = await engineWith([AchievementManager(storage: memory)]);
+      engine.achievements.restore('coins', unlocked: false, progress: 12);
+      expect(await saved(engine), [
+        {'id': 'coins', 'unlocked': 0, 'progress': 12.0},
+      ]);
+      engine.achievements.define(_coins());
+      expect(engine.achievements.getAchievement('coins')!.progress, 12);
+    });
+
+    test('made before start, it wins over what was saved', () async {
+      final context = await contextWithSaved(memory, [
+        ..._saved,
+        "INSERT INTO jge_achievements (id, unlocked, progress) "
+            "VALUES ('later', 1, 0.0)",
+      ]);
+      final manager = AchievementManager(storage: memory)
+        ..define(_coins())
+        ..define(_firstWin())
+        ..restore('first_win', unlocked: false, progress: 0)
+        ..restore('coins', unlocked: false, progress: 7)
+        ..restore('later', unlocked: false, progress: 0);
+      final engine = await engineWith([manager], context: context);
+      expect(
+        engine.achievements.getAchievement('first_win')!.isUnlocked,
+        false,
+      );
+      expect(engine.achievements.getAchievement('coins')!.progress, 7);
+      expect(await saved(engine), [
+        {'id': 'coins', 'unlocked': 0, 'progress': 7.0},
+        {'id': 'first_win', 'unlocked': 0, 'progress': 0.0},
+        {'id': 'later', 'unlocked': 0, 'progress': 0.0},
+      ]);
+      engine.achievements.define(
+        Achievement(id: 'later', name: 'Later', description: ''),
+      );
+      expect(engine.achievements.getAchievement('later')!.isUnlocked, false);
+    });
+  });
 }

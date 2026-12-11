@@ -79,6 +79,10 @@ class AchievementManager implements EngineService {
   final Set<String> _changedEarly = {};
   final Set<String> _setEarly = {};
 
+  /// The achievements restored before what was saved was read: they keep
+  /// what they were given.
+  final Set<String> _restoredEarly = {};
+
   /// The platform provider. Until it is ready, the achievements it would
   /// be told about wait in [_toReport].
   late final ProviderLifecycle<AchievementProvider> _providers;
@@ -184,6 +188,38 @@ class AchievementManager implements EngineService {
     if (a != null) _advance(a, value, outright: true);
   }
 
+  /// Sets an achievement to a state kept elsewhere, such as a cloud save:
+  /// unlocked or not, and its [progress]. Unlike [unlock] and [setProgress]
+  /// it may lock an achievement again, and lower its progress, so a player
+  /// signing in on another's device gets their own achievements.
+  ///
+  /// The events it fires say `restored: true`, so a game can leave out the
+  /// toast; an unlock is still told to the platform provider, which keeps
+  /// its own. A progress achievement whose [progress] reaches its goal is
+  /// unlocked. One not defined yet gets this state when it is; a [progress]
+  /// that is not finite is reported and ignored.
+  void restore(String id, {required bool unlocked, required double progress}) {
+    if (!progress.isFinite) return _ignore(id, progress);
+    final a = _achievements[id];
+    if (!_loaded) _restoredEarly.add(id);
+    if (a == null) {
+      _savedUndefined[id] = (unlocked: unlocked, progress: progress);
+      if (_loaded) _store.markChanged(id);
+      return;
+    }
+    final (wasUnlocked, before) = (a.isUnlocked, a.progress);
+    _apply(a, unlocked, a.type == AchievementType.progress ? progress : 0.0);
+    if (a.type == AchievementType.progress && a.progress >= a.goal) {
+      a.isUnlockedInternal = true;
+    }
+    if (a.isUnlocked == wasUnlocked && a.progress == before) return;
+    if (a.type == AchievementType.progress && a.progress != before) {
+      _notifyProgress(a, restored: true);
+    }
+    if (a.isUnlocked && !wasUnlocked) _notifyUnlocked(a, restored: true);
+    _changed(a, outright: true);
+  }
+
   // ── Query ─────────────────────────────────────────────────────────────────
 
   /// The achievement [id], or null when none is defined.
@@ -232,18 +268,25 @@ class AchievementManager implements EngineService {
     'AchievementManager: ignored progress $value for $id (not finite)',
   );
 
-  void _notifyUnlocked(Achievement a) {
-    if (kDebugMode) debugPrint('AchievementManager: unlocked ${a.id}');
+  void _notifyUnlocked(Achievement a, {bool restored = false}) {
+    if (kDebugMode) {
+      debugPrint(
+        'AchievementManager: ${restored ? 'restored' : 'unlocked'} ${a.id}',
+      );
+    }
     _reportUnlock(a);
-    _context?.events.fire(AchievementUnlockedEvent(id: a.id, name: a.name));
+    _context?.events.fire(
+      AchievementUnlockedEvent(id: a.id, name: a.name, restored: restored),
+    );
   }
 
-  void _notifyProgress(Achievement a) {
+  void _notifyProgress(Achievement a, {bool restored = false}) {
     _reportProgress(a);
     _context?.events.fire(
       AchievementProgressUpdatedEvent(
         id: a.id,
         percentComplete: a.percentComplete,
+        restored: restored,
       ),
     );
   }
@@ -309,6 +352,7 @@ class AchievementManager implements EngineService {
       _loaded = true;
       _changedEarly.clear();
       _setEarly.clear();
+      _restoredEarly.clear();
     }
   }
 
@@ -327,6 +371,12 @@ class AchievementManager implements EngineService {
     };
     for (final a in _achievements.values) {
       final s = saved.remove(a.id);
+      if (_restoredEarly.contains(a.id)) {
+        if (s?.unlocked != a.isUnlocked || s?.progress != a.progress) {
+          _store.markChanged(a.id);
+        }
+        continue;
+      }
       if (!_changedEarly.contains(a.id)) {
         if (s != null) _apply(a, s.unlocked, s.progress);
         continue;
@@ -350,7 +400,13 @@ class AchievementManager implements EngineService {
       }
       _store.markChanged(a.id);
     }
-    _savedUndefined.addAll(saved);
+    // One restored before, and not defined yet, keeps what it was given.
+    for (final MapEntry(:key, :value) in saved.entries) {
+      if (!_restoredEarly.contains(key)) _savedUndefined[key] = value;
+    }
+    for (final id in _restoredEarly) {
+      if (!_achievements.containsKey(id)) _store.markChanged(id);
+    }
   }
 
   static num _number(Object? value) =>
@@ -358,9 +414,13 @@ class AchievementManager implements EngineService {
 
   Future<void> _save(String id) async {
     final a = _achievements[id];
-    if (a == null) return;
-    final unlocked = a.isUnlocked ? 1 : 0;
-    final progress = a.progress;
+    // One not defined yet is saved as it was restored.
+    final s = a == null
+        ? _savedUndefined[id]
+        : (unlocked: a.isUnlocked, progress: a.progress);
+    if (s == null) return;
+    final unlocked = s.unlocked ? 1 : 0;
+    final progress = s.progress;
     final updated = await _store.execute(
       'UPDATE $_kTable SET unlocked = ?, progress = ? WHERE id = ?',
       [unlocked, progress, id],

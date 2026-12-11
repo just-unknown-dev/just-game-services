@@ -1,3 +1,8 @@
+## Unreleased
+
+- `AchievementManager.restore(id, unlocked:, progress:)` sets an achievement to a state kept elsewhere, such as a cloud save (Just Cloud Services' sync). Unlike `unlock` and `setProgress` it may lock one again and lower its progress, so a player signing in on another's device gets their own. One not defined yet gets the state when it is; one restored before the service starts wins over what was saved.
+- `AchievementUnlockedEvent.restored` and `AchievementProgressUpdatedEvent.restored` say whether the change came from `restore`, so a game can leave out the toast. A restored unlock is still told to the platform provider.
+
 ## 0.1.0 - 2026-11-22
 
 The game services of just_game_engine 1.x, which built them into every engine. From just_game_engine 2.0.0 they live here, and a game opts in to the ones it uses. Requires just_game_engine `^2.1.0` (the first on just_database 2.0) and Flutter 3.47.1.
