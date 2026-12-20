@@ -1,5 +1,8 @@
 ## Unreleased
 
+Just Cloud Services: `just_cloud_services_flutter_sdk` 1.3.0 up to, not including, 2.0.0.
+
+- Just Cloud Services for the engine's services, in `lib/src/cloud`, now that the SDK (`just_cloud_services_flutter_sdk` 1.3.0) needs no engine: `JustCloudAuthProvider` signs players in through `AuthManager` with the SDK's `JustCloudAuth`; `JustCloudLeaderboardProvider` sends `LeaderboardManager`'s scores through `JustCloudLeaderboards`; `JustCloudAnalyticsService` starts and stops `JustCloudAnalytics` with the engine; and `JustCloudSync`, moved from the SDK, keeps the achievements, currency and inventory in the cloud. The README's "Supported Just Cloud Services versions" says which SDK versions each release works with.
 - `AchievementManager.restore(id, unlocked:, progress:)` sets an achievement to a state kept elsewhere, such as a cloud save (Just Cloud Services' sync). Unlike `unlock` and `setProgress` it may lock one again and lower its progress, so a player signing in on another's device gets their own. One not defined yet gets the state when it is; one restored before the service starts wins over what was saved.
 - `AchievementUnlockedEvent.restored` and `AchievementProgressUpdatedEvent.restored` say whether the change came from `restore`, so a game can leave out the toast. A restored unlock is still told to the platform provider.
 

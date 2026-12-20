@@ -70,7 +70,7 @@ If you're working from the Just engine monorepo, run every command from `package
 
 ## Working Against Unpublished Dependencies
 
-The package's `just_*` dependencies are `just_game_engine` and `just_database`; `meta` comes from pub.dev too. When a change needs an unreleased version of one of them, check it out next to this repository and point this package at it with a `pubspec_overrides.yaml` in the repository root:
+The package's `just_*` dependencies are `just_game_engine`, `just_database` and `just_cloud_services_flutter_sdk`; `http` and `meta` come from pub.dev too. When a change needs an unreleased version of one of them, check it out next to this repository and point this package at it with a `pubspec_overrides.yaml` in the repository root:
 
 ```yaml
 # pubspec_overrides.yaml: local only, never commit it.
@@ -81,7 +81,9 @@ dependency_overrides:
 
 Then run `flutter pub get`. Pub reads overrides only from the package you run it in, so if the engine checkout needs versions of its own `just_*` dependencies that are not published yet, add those too. The monorepo's file shows the full set (`just_signals`, `just_database`, `just_physics_engine`, `just_graphics_engine` and the rest). `.gitignore` keeps the file out of commits. Delete it (or the entry) and run `flutter pub get` again to go back to the published version.
 
-Do not change `pubspec.yaml` to a path dependency. If your pull request needs a version of `just_game_engine` or `just_database` that is not published yet, say so in the pull request: this package can only be released after it.
+Do not change `pubspec.yaml` to a path dependency. If your pull request needs a version of `just_game_engine`, `just_database` or `just_cloud_services_flutter_sdk` that is not published yet, say so in the pull request: this package can only be released after it. The SDK sits in `JustCloudServices/just_cloud_services_flutter_sdk` beside the engine workspace (`path: ../../../../JustCloudServices/just_cloud_services_flutter_sdk` from the monorepo's `packages/just_game_services`).
+
+**Supported Just Cloud Services versions.** Three places state which SDK versions a release works with, and they change together: the `just_cloud_services_flutter_sdk` range in `pubspec.yaml`, the README's "Supported Just Cloud Services versions" table (a row per release line), and a `Just Cloud Services:` line at the top of every CHANGELOG entry. Raise the range only after the tests pass against the new SDK version; a new major version of the SDK needs a new row.
 
 No other Just package depends on this one: games add it themselves. It builds on `EngineService`, `ServiceContext` and `engine.services` from `just_game_engine`, so a change there can need one here. If you change the public API, say in the pull request what games will need.
 
@@ -89,11 +91,12 @@ No other Just package depends on this one: games add it themselves. It builds on
 
 ## How the Package Fits Together
 
-`lib/src/` has one folder per feature, in three layers. A feature imports only its own layer or below, and the six services import nothing of each other:
+`lib/src/` has one folder per feature, in four layers. A feature imports only its own layer or below, and the six services import nothing of each other:
 
 1. `storage/`, `providers/`
 2. `achievements/`, `ads/`, `auth/`, `currency/`, `inventory/`, `leaderboards/`
-3. `core/`
+3. `cloud/`
+4. `core/`
 
 | Folder | Contents |
 |--------|----------|
@@ -105,6 +108,7 @@ No other Just package depends on this one: games add it themselves. It builds on
 | `lib/src/currency/` | `CurrencyManager` and `CurrencyChangedEvent` |
 | `lib/src/inventory/` | `InventoryManager`, `InventoryItem` and `InventoryItemChangedEvent` |
 | `lib/src/ads/` | `AdsManager`, `AdsProvider`, the ad types (`BannerAdConfig`, `ConsentConfig`, `RewardedAdResult`, …) and the ad events |
+| `lib/src/cloud/` | Just Cloud Services for the services: `JustCloudAuthProvider`, `JustCloudLeaderboardProvider`, `JustCloudAnalyticsService` and `JustCloudSync`, over `just_cloud_services_flutter_sdk`'s public library. Only this folder imports the SDK |
 | `lib/src/core/` | `EngineGameServices` (`engine.achievements`, `engine.currency` and the rest) and `GameServices.all`: the composition root |
 | `test/` | One folder per feature, as in `lib/src/`; `test/support/services_harness.dart`, what the tests share; `test/library_layout_test.dart`, the layout rules |
 
@@ -118,7 +122,7 @@ A few rules hold the package together. Keep them:
 - **Write changes together.** just_database saves its whole file after a statement that changes it. A service calls `ServiceStore.markChanged(id)` for what changed; the store writes the ids noted a moment later (`ServiceStore.flushDelay`), at `flush()` or at `close()`, one after another, each through the service's `save`, which writes the id's current value.
 - **Keep what changed before the load.** A service may be changed before it has read what was saved: before it starts, or while it starts. When it reads the saved state, it merges: what was added counts on top of the saved, what was set replaces it, an unlock stays. A value the merge changes fires its event again, so the game hears what it comes to. A service whose saved state cannot be read saves nothing that session (`ServiceStore.abandon`), so it never writes over what it could not read.
 - **Saved progress must keep loading.** `ServiceStorage.persistent()` saves to the `jge_engine` database, the file just_game_engine 1.x used, so players' progress carries over. Never rename the database, a table (`jge_achievements`, `jge_currency`, `jge_inventory`) or a column. Tables are made with `CREATE TABLE IF NOT EXISTS`, which leaves a table a player already has as it is, so a new column also needs a way to reach those tables.
-- **Platforms plug in through providers.** `AchievementProvider`, `AuthProvider`, `LeaderboardProvider` and `AdsProvider` are interfaces with no-op defaults (`NoOpAchievementProvider` and the rest), so every service works with no platform at all. Platform SDK code goes in a provider in its own package, never here. `registerProvider` works before or after the service starts. Achievements, sign-in and leaderboards start, replace and stop their provider only through `ProviderLifecycle`, so a provider is never disposed before its initialize has finished, and calls to it wait for one still starting. Starting `AdsManager` only connects it to the engine: the game calls `AdsManager.initialize` itself, with its consent settings. A service may be started again after it stops (an engine whose `initialize()` failed can be initialized again), so `stop()` leaves it ready to start.
+- **Platforms plug in through providers.** `AchievementProvider`, `AuthProvider`, `LeaderboardProvider` and `AdsProvider` are interfaces with no-op defaults (`NoOpAchievementProvider` and the rest), so every service works with no platform at all. Platform SDK code goes in a provider in its own package, never here. Just Cloud Services, the engine's own cloud, is the one exception: `cloud/` connects its SDK, which itself needs no engine. `registerProvider` works before or after the service starts. Achievements, sign-in and leaderboards start, replace and stop their provider only through `ProviderLifecycle`, so a provider is never disposed before its initialize has finished, and calls to it wait for one still starting. Starting `AdsManager` only connects it to the engine: the game calls `AdsManager.initialize` itself, with its consent settings. A service may be started again after it stops (an engine whose `initialize()` failed can be initialized again), so `stop()` leaves it ready to start.
 - **`GameServices.all` is the six services.** It returns them all, saving to the one storage passed in, and `test/core/game_services_test.dart` checks the list and its order.
 
 ---

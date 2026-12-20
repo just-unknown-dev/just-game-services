@@ -1,6 +1,6 @@
 # just_game_services
 
-Opt-in game services for [just_game_engine](https://pub.dev/packages/just_game_engine): achievements, sign-in, leaderboards, a currency wallet, an inventory and ads.
+Opt-in game services for [just_game_engine](https://pub.dev/packages/just_game_engine): achievements, sign-in, leaderboards, a currency wallet, an inventory and ads, and [Just Cloud Services](https://cloudservices.justunknown.com/docs/) for them: cloud sign-in, leaderboards, analytics and saves.
 
 Each is an `EngineService`. List the ones your game uses in `EngineConfig.services`: they start when the engine initializes and stop when it is disposed, and `engine.achievements`, `engine.currency` and the rest find them. An engine without a service says so when you ask for it, naming the fix.
 
@@ -48,6 +48,57 @@ All six at once, as 1.x had them: `EngineConfig(services: GameServices.all())`.
 ## Platforms
 
 Achievements, sign-in, leaderboards and ads reach a platform (Play Games, Game Center, an ad network) through a provider: `AchievementProvider`, `AuthProvider`, `LeaderboardProvider`, `AdsProvider`. The defaults do nothing, so every service works without a platform. A provider lives in its own package, and `registerProvider` connects it, before or after the service starts. A provider replaced on a started service is disposed once its `initialize` has finished, and calls made meanwhile wait for the new one. What a provider throws is reported, never thrown at the game.
+
+## Just Cloud Services
+
+[`just_cloud_services_flutter_sdk`](https://pub.dev/packages/just_cloud_services_flutter_sdk) is Just Cloud Services for any Flutter app. This package connects it to the engine:
+
+| Class | Connects |
+|-------|----------|
+| `JustCloudAuthProvider(auth)` | The SDK's `JustCloudAuth` to `AuthManager`: `engine.auth.signIn()` resumes the player kept on the device, or makes an anonymous one |
+| `JustCloudLeaderboardProvider(boards)` | The SDK's `JustCloudLeaderboards` to `LeaderboardManager`: `engine.leaderboard.submitScore` sends to the board with the same id |
+| `JustCloudAnalyticsService(analytics)` | The SDK's `JustCloudAnalytics`, started and stopped with the engine |
+| `JustCloudSync(auth)` | Keeps `AchievementManager`, `CurrencyManager` and `InventoryManager` in the cloud, under the player's `jcs.services` key. List it after the services it keeps |
+
+```dart
+import 'package:just_cloud_services_flutter_sdk/just_cloud_services_flutter_sdk.dart';
+import 'package:just_game_engine/just_game_engine.dart';
+import 'package:just_game_services/just_game_services.dart';
+
+import 'just_cloud_options.dart'; // written by the SDK's configure command
+
+JustCloud.initialize(DefaultJustCloudOptions.currentPlatform);
+final auth = JustCloudAuth();
+final analytics = JustCloudAnalytics(auth);
+final engine = Engine(
+  config: EngineConfig(
+    services: [
+      AuthManager()..registerProvider(JustCloudAuthProvider(auth)),
+      CurrencyManager(),
+      JustCloudSync(auth), // after the services it keeps
+      LeaderboardManager()
+        ..define(const LeaderboardDefinition(id: 'high-scores'))
+        ..registerProvider(JustCloudLeaderboardProvider(JustCloudLeaderboards(auth))),
+      JustCloudAnalyticsService(analytics),
+    ],
+  ),
+);
+await engine.initialize();
+await engine.auth.signIn(); // loads the player's progress from the cloud
+engine.currency.add('coins', 10); // saved to the cloud
+await engine.leaderboard.submitScore('high-scores', 1200);
+analytics.logEvent('level_complete', {'level': 3});
+```
+
+`engine.auth.signIn()` reports failures as `null`; the SDK's classes say why, in words a game can show (`PlayersException`). Google, usernames, linking, names, files and the rest are the SDK's own: see its README and the [docs](https://cloudservices.justunknown.com/docs/).
+
+### Supported Just Cloud Services versions
+
+Each release of this package works with these versions of `just_cloud_services_flutter_sdk`, and so with the Just Cloud Services those versions call:
+
+| just_game_services | just_cloud_services_flutter_sdk |
+|--------------------|---------------------------------|
+| 0.1.x | 1.3.0 up to, not including, 2.0.0 |
 
 ## Storage
 

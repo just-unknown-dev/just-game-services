@@ -36,6 +36,9 @@ const _layers = [
   ['storage', 'providers'],
   // The services, each on its own.
   _services,
+  // Just Cloud Services for them: cloud sign-in, leaderboards, analytics,
+  // and the achievements, currency and inventory kept in the cloud.
+  ['cloud'],
   // The composition root: `engine.achievements` and the rest, and
   // GameServices.all.
   ['core'],

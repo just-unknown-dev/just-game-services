@@ -1,0 +1,201 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'fake_players.dart';
+
+typedef Stored = ({Object? value, int version});
+
+/// The parts of Just Cloud Services' data API the engine's cloud classes
+/// call, in memory, for one game, as the data function answers: the
+/// player's data, leaderboards and events. It knows players by [players]'
+/// access tokens.
+///
+/// A smaller copy of the SDK's own fake (its `test/fake_data.dart`): when
+/// the data API changes what it answers, change both.
+class FakeData {
+  FakeData(this.players, {this.game = 'dustline'});
+
+  final FakePlayers players;
+  final String game;
+
+  /// Player ID -> key -> its value and version.
+  final data = <String, Map<String, Stored>>{};
+
+  /// Board ID -> the board, as the API sends it.
+  final boards = <String, Map<String, Object?>>{};
+
+  /// Board ID -> player ID -> their best score.
+  final scores = <String, Map<String, int>>{};
+
+  /// Each call, as `METHOD path` after `/v1/{game}/`.
+  final calls = <String>[];
+
+  /// The next calls' statuses, before anything else is checked.
+  final failNext = <int>[];
+
+  /// Called with each call, before it's answered.
+  void Function(String call)? onCall;
+
+  /// Each `POST events` request's events.
+  final eventRequests = <List<Map<String, Object?>>>[];
+
+  late final client = MockClient(_answer);
+
+  /// Makes a daily board, higher is better, keeping each player's best.
+  Map<String, Object?> board(String id, {String name = 'High scores'}) =>
+      boards[id] = {
+        'id': id,
+        'name': name,
+        'order': 'high',
+        'keep': 'best',
+        'reset': 'daily',
+        'open': true,
+        'min': 0,
+        'max': 1000000,
+        'every': 1,
+        'period': '2026-12-11',
+        'ends': '2026-12-12T00:00:00.000Z',
+      };
+
+  Future<http.Response> _answer(http.Request req) async {
+    final prefix = '/v1/$game/';
+    final path = req.url.path;
+    final rest = path.startsWith(prefix) ? path.substring(prefix.length) : path;
+    final call =
+        '${req.method} $rest${req.url.hasQuery ? '?${req.url.query}' : ''}';
+    calls.add(call);
+    onCall?.call(call);
+    if (failNext.isNotEmpty) {
+      final status = failNext.removeAt(0);
+      return _error(status, 'Failed for the test.', {
+        if (status == 503) 'retry-after': '1',
+      });
+    }
+    final bearer = req.headers['authorization']?.replaceFirst('Bearer ', '');
+    final me = bearer == null ? null : players.access[bearer];
+    if (me == null) return _error(401, 'Your sign-in has expired.');
+    final body = req.body.isEmpty
+        ? const <String, Object?>{}
+        : jsonDecode(req.body) as Map<String, Object?>;
+    final keys = req.url.queryParameters['keys']?.split(',');
+
+    switch ((req.method, rest.split('/'))) {
+      case ('GET', ['data']):
+        return _ok({
+          'items': [
+            for (final MapEntry(:key, :value) in (data[me] ?? {}).entries)
+              if (keys == null || keys.contains(key))
+                {
+                  'key': key,
+                  'value': value.value,
+                  'version': value.version,
+                  'updated': '2026-12-11T10:00:00.000Z',
+                },
+          ],
+        });
+      case ('POST', ['data']):
+        return _change(data.putIfAbsent(me, () => {}), body);
+      case ('GET', ['boards', final id]):
+        final board = boards[id];
+        if (board == null) return _error(404, 'No leaderboard "$id".');
+        final limit = int.parse(req.url.queryParameters['limit'] ?? '10');
+        final rows = _ranked(id);
+        return _ok({
+          'board': board,
+          'period': '2026-12-11',
+          'players': rows.length,
+          'scores': rows.take(limit).toList(),
+        });
+      case ('POST', ['boards', final id]):
+        if (boards[id] == null) return _error(404, 'No leaderboard "$id".');
+        final score = body['score'];
+        if (score is! int || score < 0) {
+          return _error(400, 'A score is a whole number from 0.');
+        }
+        final board = scores.putIfAbsent(id, () => {});
+        final improved = score > (board[me] ?? -1);
+        if (improved) board[me] = score;
+        return _ok({
+          'improved': improved,
+          'best': board[me],
+          'period': '2026-12-11',
+        });
+      case ('POST', ['events']):
+        final events = (body['events'] as List).cast<Map<String, Object?>>();
+        eventRequests.add(events);
+        return _ok({'accepted': events.length});
+    }
+    return _error(404, 'There is no ${req.method} $path.');
+  }
+
+  List<Map<String, Object?>> _ranked(String board) {
+    final entries = (scores[board] ?? const <String, int>{}).entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return [
+      for (final (i, e) in entries.indexed)
+        {
+          'rank': i + 1,
+          'player': e.key,
+          'name': 'Player ${e.key.substring(0, 6).toUpperCase()}',
+          'score': e.value,
+          'at': '2026-12-11T10:00:00.000Z',
+        },
+    ];
+  }
+
+  http.Response _change(Map<String, Stored> into, Map<String, Object?> body) {
+    final set = (body['set'] as List? ?? const []).cast<Map<String, Object?>>();
+    final delete = (body['delete'] as List? ?? const [])
+        .cast<Map<String, Object?>>();
+    final conflicts = <String, int>{};
+    for (final c in [...set, ...delete]) {
+      final key = c['key'] as String;
+      final current = into[key]?.version ?? 0;
+      if (c['ifVersion'] case final int v when v != current) {
+        conflicts[key] = current;
+      }
+    }
+    if (conflicts.isNotEmpty) {
+      return http.Response(
+        jsonEncode({
+          'errors': ['Another device changed this first.'],
+          'versions': conflicts,
+        }),
+        409,
+        headers: {'content-type': 'application/json'},
+      );
+    }
+    final versions = <String, int>{};
+    for (final c in set) {
+      final key = c['key'] as String;
+      final version = (into[key]?.version ?? 0) + 1;
+      into[key] = (value: c['value'], version: version);
+      versions[key] = version;
+    }
+    for (final c in delete) {
+      into.remove(c['key']);
+      versions[c['key'] as String] = 0;
+    }
+    return _ok({'versions': versions});
+  }
+
+  http.Response _ok(Object json) => http.Response(
+    jsonEncode(json),
+    200,
+    headers: {'content-type': 'application/json'},
+  );
+
+  http.Response _error(
+    int status,
+    String message, [
+    Map<String, String> headers = const {},
+  ]) => http.Response(
+    jsonEncode({
+      'errors': [message],
+    }),
+    status,
+    headers: {'content-type': 'application/json', ...headers},
+  );
+}

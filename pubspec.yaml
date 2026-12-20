@@ -1,5 +1,5 @@
 name: just_game_services
-description: "Opt-in game services for just_game_engine: achievements, sign-in, leaderboards, a currency wallet, an inventory and ads, started and stopped with the engine."
+description: "Opt-in game services for just_game_engine: achievements, sign-in, leaderboards, a currency wallet, an inventory and ads, and Just Cloud Services for them."
 version: 0.1.0
 homepage: https://engine.justunknown.com/
 repository: https://github.com/just-unknown-dev/just-game-services
@@ -18,6 +18,12 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # The HTTP client JustCloudSync takes, as the SDK's classes do.
+  http: ^1.6.0
+  # Just Cloud Services, which lib/src/cloud connects to the engine. The
+  # README's "Supported Just Cloud Services versions" table and each
+  # CHANGELOG entry state this range: change the three together.
+  just_cloud_services_flutter_sdk: ^1.3.0
   # 2.1.0 is the first engine on just_database 2.0 (2.0.0 pins ^1.4.2).
   just_game_engine: ^2.1.0
   just_database: ^2.0.0

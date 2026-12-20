@@ -1,5 +1,6 @@
 /// Game services for just_game_engine: achievements, sign-in, leaderboards,
-/// a currency wallet, an inventory and ads.
+/// a currency wallet, an inventory and ads, and Just Cloud Services for them:
+/// cloud sign-in, leaderboards, analytics and saves.
 ///
 /// Each is an `EngineService` a game opts into: listed in
 /// `EngineConfig.services`, it starts when the engine initializes and stops
@@ -27,11 +28,19 @@
 /// engine.currency.add('coins', 10);
 /// await engine.dispose();                 // stops both, closes the database
 /// ```
+///
+/// With Just Cloud Services (the `just_cloud_services_flutter_sdk` package),
+/// [JustCloudAuthProvider] signs players in through `AuthManager`,
+/// [JustCloudLeaderboardProvider] sends `LeaderboardManager`'s scores,
+/// [JustCloudAnalyticsService] starts and stops its analytics with the
+/// engine, and [JustCloudSync] keeps the achievements, currency and
+/// inventory in the cloud.
 library;
 
 export 'src/achievements/achievements.dart';
 export 'src/ads/ads.dart';
 export 'src/auth/auth.dart';
+export 'src/cloud/cloud.dart';
 export 'src/core/core.dart';
 export 'src/currency/currency.dart';
 export 'src/inventory/inventory.dart';
