@@ -27,6 +27,9 @@ class _Provider implements AdsProvider {
   /// What initialize and the loads wait for, when set.
   Completer<void>? gate;
 
+  /// What dispose waits for, when set.
+  Completer<void>? letGo;
+
   bool _interstitial = false, _rewarded = false, _appOpen = false;
 
   void _call(String call) {
@@ -99,7 +102,10 @@ class _Provider implements AdsProvider {
   bool get isAppOpenAdReady => _appOpen;
 
   @override
-  void dispose() => _call('dispose');
+  Future<void> dispose() async {
+    _call('dispose');
+    await letGo?.future;
+  }
 }
 
 /// A service that runs [onStart] as it starts.
@@ -268,6 +274,7 @@ void main() {
     final next = _Provider();
     engine.ads.registerProvider(next);
     expect(provider.calls.last, 'dispose');
+    await pumpEventQueue();
     expect(log, [contains('provider dispose failed')]);
     expect(engine.ads.sdkReady.value, isFalse);
     expect(engine.ads.interstitialReady.value, isFalse);
@@ -278,6 +285,18 @@ void main() {
   test('stopping disposes the provider', () async {
     await engine.dispose();
     expect(provider.calls, ['dispose']);
+  });
+
+  test('stopping waits for the provider to let go', () async {
+    final letGo = provider.letGo = Completer<void>();
+    var stopped = false;
+    final stopping = engine.dispose().then((_) => stopped = true);
+    await pumpEventQueue();
+    expect(provider.calls, ['dispose']);
+    expect(stopped, isFalse);
+    letGo.complete();
+    await stopping;
+    expect(stopped, isTrue);
   });
 
   test('JustAdSize names its sizes', () {

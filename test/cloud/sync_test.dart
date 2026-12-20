@@ -1,8 +1,13 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_cloud_services_flutter_sdk/just_cloud_services_flutter_sdk.dart';
 import 'package:just_game_engine/just_game_engine.dart';
 import 'package:just_game_services/just_game_services.dart';
+import 'package:just_game_services/src/storage/service_databases.dart';
 
+import '../support/services_harness.dart';
 import 'fake_data.dart';
 import 'fake_players.dart';
 
@@ -30,32 +35,37 @@ class Device {
 
   static var _count = 0;
 
+  /// A device whose services keep their progress in [storage] (a memory
+  /// database of its own unless given), and whose sign-in is kept in
+  /// [sessions]: give both again to start the app again.
   static Future<Device> make(
     FakePlayers players,
     FakeData server, {
     bool inventory = true,
     Duration checkEvery = const Duration(minutes: 10),
+    ServiceStorage? storage,
+    SessionStore? sessions,
+    bool signsInThroughTheEngine = false,
   }) async {
-    final storage = ServiceStorage.memory('device${_count++}');
+    storage ??= ServiceStorage.memory('device${_count++}');
     final auth = JustCloudAuth(
       game: 'dustline',
       apiUrl: 'https://players.example/',
-      sessions: MemorySessionStore(),
+      sessions: sessions ?? MemorySessionStore(),
       client: players.client,
     );
     final sync = JustCloudSync.using(
-      DataApi(
-        auth,
-        apiUrl: 'https://data.example/',
-        client: server.client,
-        wait: (_) async {},
-      ),
-      store: MemorySessionStore(),
+      auth,
+      apiUrl: 'https://data.example/',
+      client: server.client,
+      wait: (_) async {},
       checkEvery: checkEvery,
     );
     final engine = Engine(
       config: EngineConfig(
         services: [
+          if (signsInThroughTheEngine)
+            AuthManager()..registerProvider(JustCloudAuthProvider(auth)),
           AchievementManager(storage: storage)
             ..define(_firstWin())
             ..define(_coins()),
@@ -170,7 +180,7 @@ void main() {
       device.engine.achievements.unlock('first_win');
       await device.signIn('ana');
       final ana = idOf(device);
-      expect(cloudOf(ana), {
+      expect({...?cloudOf(ana)}..remove('saves'), {
         'v': 1,
         'achievements': {
           'first_win': {'unlocked': true, 'progress': 0.0},
@@ -325,28 +335,26 @@ void main() {
     },
   );
 
-  test("the device keeps what it loaded under the game's own key", () async {
+  test("the device keeps what it loaded beside the progress, under the game's "
+      'own name', () async {
     final auth = JustCloudAuth(
       game: 'dustline',
       apiUrl: 'https://players.example/',
       sessions: MemorySessionStore(),
       client: players.client,
     );
-    final kept = MemorySessionStore();
     final sync = JustCloudSync.using(
-      DataApi(
-        auth,
-        apiUrl: 'https://data.example/',
-        client: server.client,
-        wait: (_) async {},
-      ),
-      store: kept,
+      auth,
+      apiUrl: 'https://data.example/',
+      client: server.client,
+      wait: (_) async {},
     );
     expect(sync.auth, same(auth));
+    const storage = ServiceStorage.memory('key');
     final engine = Engine(
       config: EngineConfig(
         services: [
-          CurrencyManager(storage: ServiceStorage.memory('key')),
+          CurrencyManager(storage: storage),
           sync,
         ],
       ),
@@ -359,6 +367,310 @@ void main() {
     }
     expect(sync.loadedFor.value, auth.player.value!.id);
     expect(sync.error.value, isNull);
-    expect(kept.values.keys, ['just_cloud.dustline.sync']);
+    final rows = await rowsOf(engine, storage, 'jcs_sync');
+    expect(rows.map((r) => r['id']), ['dustline.currency']);
   });
+
+  group('what the device keeps', () {
+    test("progress the device lost doesn't wipe the cloud's", () async {
+      final sessions = MemorySessionStore();
+      final first = await Device.make(players, server, sessions: sessions);
+      await first.signIn('ana');
+      first.engine.currency.add('gold', 25);
+      await first.sync.flush();
+      await first.engine.dispose();
+
+      // The app again, its progress gone: a memory database is new each run.
+      final again = await Device.make(players, server, sessions: sessions);
+      await again.auth.signIn();
+      await again.loaded();
+      expect(again.coins(), 25);
+      expect(cloudOf(idOf(again))!['currency'], {'gold': 25});
+    });
+
+    test("a save whose answer was lost isn't counted twice", () async {
+      final device = await Device.make(players, server);
+      await device.signIn('ana');
+      device.engine.currency.add('gold', 10);
+      await device.sync.flush();
+      device.engine.currency.add('gold', 5);
+      server.loseNextChange = true;
+      await expectLater(device.sync.flush(), throwsA(isA<DataException>()));
+      expect(cloudOf(idOf(device))!['currency'], {'gold': 15}, reason: 'saved');
+
+      await device.sync.flush();
+      expect(device.coins(), 15);
+      expect(cloudOf(idOf(device))!['currency'], {'gold': 15});
+    });
+
+    test(
+      "a save the engine's stopping cut short is merged at the next start",
+      () async {
+        useTemporaryFolders();
+        final storage = newPersistentStorage();
+        final sessions = MemorySessionStore();
+        final a = await Device.make(
+          players,
+          server,
+          storage: storage,
+          sessions: sessions,
+        );
+        final b = await Device.make(players, server);
+        await a.signIn('ana');
+        await b.signIn('ana');
+        b.engine.currency.add('gold', 10);
+        await b.sync.flush();
+        a.engine.currency.add('gold', 3);
+        // Its save finds b's, at a newer version, as its services stop.
+        await a.engine.dispose();
+
+        final again = await Device.make(
+          players,
+          server,
+          storage: storage,
+          sessions: sessions,
+        );
+        await again.auth.signIn();
+        await again.loaded();
+        expect(again.coins(), 13);
+        expect(cloudOf(idOf(again))!['currency'], {'gold': 13});
+      },
+    );
+
+    test('a guest whose session ended keeps their progress', () async {
+      useTemporaryFolders();
+      final storage = newPersistentStorage();
+      final sessions = MemorySessionStore();
+      final first = await Device.make(
+        players,
+        server,
+        storage: storage,
+        sessions: sessions,
+      );
+      await first.auth.signIn();
+      await first.loaded();
+      first.engine.currency.add('gold', 30);
+      await first.sync.flush();
+      final guest = idOf(first);
+      await first.engine.dispose();
+      players.sessions.clear(); // it ended
+
+      final again = await Device.make(
+        players,
+        server,
+        storage: storage,
+        sessions: sessions,
+      );
+      await again.auth.signIn(); // a new guest
+      await again.loaded();
+      expect(idOf(again), isNot(guest));
+      expect(again.coins(), 30);
+      expect(cloudOf(idOf(again))!['currency'], {'gold': 30});
+    });
+
+    test('changes not saved when another player signs in are kept for '
+        'their player', () async {
+      final device = await Device.make(players, server);
+      await device.signIn('ana');
+      device.engine.currency.add('gold', 10);
+      await device.sync.flush();
+      device.engine.currency.add('gold', 5); // not saved yet
+      await device.auth.signOut();
+      await device.signIn('bea');
+      expect(device.coins(), 0);
+      device.engine.currency.add('gold', 2);
+
+      await device.signIn('ana'); // from bea's, without signing out
+      expect(device.coins(), 15);
+      await device.sync.flush();
+      expect(cloudOf(players.usernames['ana']!)!['currency'], {'gold': 15});
+
+      await device.auth.signOut();
+      await device.signIn('bea');
+      expect(device.coins(), 2);
+    });
+
+    test('signing out through the engine saves first', () async {
+      final device = await Device.make(
+        players,
+        server,
+        signsInThroughTheEngine: true,
+      );
+      await device.signIn('ana');
+      device.engine.currency.add('gold', 4);
+      await device.engine.auth.signOut();
+      expect(device.auth.isSignedIn, isFalse);
+      expect(cloudOf(players.usernames['ana']!)!['currency'], {'gold': 4});
+    });
+
+    test("an achievement the game hasn't defined isn't handed to the next "
+        'player', () async {
+      Achievement secret() =>
+          Achievement(id: 'secret', name: 'Secret', description: '');
+      final other = await Device.make(players, server);
+      await other.signIn('ana');
+      other.engine.achievements.define(secret());
+      other.engine.achievements.unlock('secret');
+      await other.sync.flush();
+
+      final device = await Device.make(players, server);
+      await device.signIn('ana');
+      await device.auth.signOut();
+      await device.signIn('bea');
+      device.engine.achievements.define(secret());
+      expect(
+        device.engine.achievements.getAchievement('secret')!.isUnlocked,
+        isFalse,
+      );
+      device.engine.currency.add('gold', 1);
+      await device.sync.flush();
+      expect(
+        cloudOf(players.usernames['bea']!)!['achievements'],
+        isNot(contains('secret')),
+      );
+    });
+
+    test("a save never leaves with the next player's sign-in", () async {
+      final bea = await Device.make(players, server);
+      await bea.signIn('bea');
+      bea.engine.currency.add('gold', 7);
+      await bea.sync.flush();
+
+      final sessions = _GatedSessions();
+      final device = await Device.make(players, server, sessions: sessions);
+      await device.signIn('ana');
+      device.engine.currency.add('gold', 5);
+      // Bea signs in here: her token is kept, the player not yet changed.
+      final gate = sessions.gate = Completer<void>();
+      final signingIn = device.auth.signInWithUsername('bea', 'password one');
+      for (var i = 0; i < 100 && !sessions.waiting; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      expect(sessions.waiting, isTrue);
+      expect(device.auth.player.value!.id, players.usernames['ana']);
+      await expectLater(device.sync.flush(), throwsA(isA<DataException>()));
+      expect(cloudOf(players.usernames['bea']!)!['currency'], {'gold': 7});
+
+      gate.complete();
+      await signingIn;
+      await device.loaded();
+      expect(device.coins(), 7);
+      expect(cloudOf(players.usernames['bea']!)!['currency'], {'gold': 7});
+    });
+
+    for (final saved in [false, true]) {
+      test(
+        'a merge cut short ${saved ? 'after' : 'before'} the wallet saved it '
+        'is merged from the copy the wallet holds',
+        () async {
+          useTemporaryFolders();
+          final storage = newPersistentStorage();
+          final sessions = MemorySessionStore();
+          final a = await Device.make(
+            players,
+            server,
+            storage: storage,
+            sessions: sessions,
+          );
+          await a.signIn('ana');
+          a.engine.currency.add('gold', 10);
+          await a.sync.flush();
+          await a.engine.dispose();
+          final b = await Device.make(players, server);
+          await b.signIn('ana');
+          b.engine.currency.add('gold', 5);
+          await b.sync.flush(); // the cloud: 15, at version 2
+
+          // a was applying b's 15 when it stopped: its record says so, and
+          // its wallet holds 10 (not saved yet) or 15 (saved).
+          final context = EngineContext();
+          addTearDown(context.dispose);
+          final databases = ServiceDatabases.of(context);
+          final db = (await databases.acquire(storage))!;
+          final row = (await db.query(
+            "SELECT record FROM jcs_sync WHERE id = 'dustline.currency'",
+          )).rows.single;
+          final fifteen = {
+            'v': 1,
+            'achievements': <String, Object?>{},
+            'currency': {'gold': 15},
+            'inventory': <String, Object?>{},
+          };
+          final record =
+              jsonDecode(row['record']! as String) as Map<String, Object?>
+                ..['version'] = -1
+                ..['next'] = {'base': fifteen, 'version': 2, 'target': fifteen};
+          await db.execute(
+            "UPDATE jcs_sync SET record = ? WHERE id = 'dustline.currency'",
+            [jsonEncode(record)],
+          );
+          await db.execute(
+            "UPDATE jge_currency SET balance = ${saved ? 15 : 10} "
+            "WHERE currency_id = 'gold'",
+          );
+          await databases.release(storage);
+
+          final again = await Device.make(
+            players,
+            server,
+            storage: storage,
+            sessions: sessions,
+          );
+          await again.auth.signIn();
+          await again.loaded();
+          expect(again.coins(), 15);
+          expect(cloudOf(idOf(again))!['currency'], {'gold': 15});
+        },
+      );
+    }
+
+    test('a load that failed is tried again', () async {
+      final device = await Device.make(
+        players,
+        server,
+        checkEvery: const Duration(milliseconds: 20),
+      );
+      server.failNext.add(500);
+      await device.signIn('ana');
+      expect(server.calls.first, startsWith('GET data'));
+    });
+
+    test('a service added after the sync started is kept too', () async {
+      final device = await Device.make(players, server, inventory: false);
+      await device.signIn('ana');
+      await device.engine.services.add(
+        InventoryManager(storage: ServiceStorage.memory('late')),
+      );
+      device.engine.inventory.addItem('sword');
+      await device.sync.flush();
+      expect(cloudOf(idOf(device))!['inventory'], {'sword': 1});
+    });
+  });
+}
+
+/// Sign-ins kept in memory; while [gate] is set, keeping one waits for it.
+class _GatedSessions implements SessionStore {
+  final _kept = MemorySessionStore();
+
+  /// What a write waits for, when set.
+  Completer<void>? gate;
+
+  /// Whether a write is waiting for [gate].
+  bool waiting = false;
+
+  @override
+  Future<String?> read(String key) => _kept.read(key);
+
+  @override
+  Future<void> write(String key, String value) async {
+    if (gate case final gate?) {
+      waiting = true;
+      await gate.future;
+      waiting = false;
+    }
+    await _kept.write(key, value);
+  }
+
+  @override
+  Future<void> delete(String key) => _kept.delete(key);
 }

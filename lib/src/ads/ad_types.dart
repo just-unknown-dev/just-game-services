@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 /// Named ad size constants that mirror google_mobile_ads without importing it.
 ///
 /// Two sizes are equal when their width and height are.
-class JustAdSize {
+final class JustAdSize {
   /// A size of [width] by [height] logical pixels.
   const JustAdSize({required this.width, required this.height});
 
@@ -49,7 +49,7 @@ class JustAdSize {
 }
 
 /// Configuration for creating a banner ad.
-class BannerAdConfig {
+final class BannerAdConfig {
   /// A banner from the ad unit [adUnitId], of [size].
   const BannerAdConfig({
     required this.adUnitId,
@@ -66,7 +66,7 @@ class BannerAdConfig {
 /// A loaded, renderable banner ad handle.
 ///
 /// Embed [widget] in your widget tree. Call [dispose] when removing the banner.
-class BannerAdInstance {
+final class BannerAdInstance {
   /// A banner shown by [widget], let go of by [dispose].
   const BannerAdInstance({
     required this.widget,
@@ -85,7 +85,7 @@ class BannerAdInstance {
 }
 
 /// A reward item granted after a completed rewarded ad view.
-class JustRewardItem {
+final class JustRewardItem {
   /// [amount] of [type].
   const JustRewardItem({required this.type, required this.amount});
 
@@ -117,7 +117,7 @@ enum ConsentStatus {
 }
 
 /// Configuration for the UMP consent flow passed to `AdsProvider.initialize`.
-class ConsentConfig {
+final class ConsentConfig {
   /// The consent flow's settings; all off by default.
   const ConsentConfig({
     this.testMode = false,

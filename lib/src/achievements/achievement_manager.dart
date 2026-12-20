@@ -47,7 +47,7 @@ typedef _Saved = ({bool unlocked, double progress});
 /// added counts on top of what was saved, and [setProgress] replaces it.
 /// Changes are written to [storage] a moment later, together; [flush]
 /// writes them at once.
-class AchievementManager implements EngineService {
+final class AchievementManager implements EngineService {
   /// Saves to [storage] — the `jge_engine` database on disk by default.
   AchievementManager({
     ServiceStorage storage = const ServiceStorage.persistent(),
@@ -83,6 +83,10 @@ class AchievementManager implements EngineService {
   /// what they were given.
   final Set<String> _restoredEarly = {};
 
+  /// The progress when it last stopped: progress added while it is stopped
+  /// counts on top of what is saved when it starts again.
+  Map<String, double> _atStop = const {};
+
   /// The platform provider. Until it is ready, the achievements it would
   /// be told about wait in [_toReport].
   late final ProviderLifecycle<AchievementProvider> _providers;
@@ -96,6 +100,22 @@ class AchievementManager implements EngineService {
 
   /// Whether it has been started and not stopped.
   bool get isStarted => _context != null;
+
+  /// Whether it has started and read what was saved. For `JustCloudSync`.
+  @internal
+  bool get isLoaded => _context != null && _loaded;
+
+  /// Whether a database is open for it to save to: false for
+  /// [ServiceStorage.none], or one that couldn't be read. For
+  /// `JustCloudSync`.
+  @internal
+  bool get isSaving => _store.isOpen;
+
+  /// What was saved for achievements not defined yet, by id. For
+  /// `JustCloudSync`.
+  @internal
+  Map<String, ({bool unlocked, double progress})> get savedUndefined =>
+      Map.unmodifiable(_savedUndefined);
 
   // ── Setup ─────────────────────────────────────────────────────────────────
 
@@ -145,9 +165,14 @@ class AchievementManager implements EngineService {
 
   /// Disposes the provider, writes what changed and lets go of its storage.
   /// Called by the engine.
+  ///
+  /// Started again, it reads what was saved again, and keeps what changed
+  /// meanwhile.
   @override
   Future<void> stop() async {
     _context = null;
+    _loaded = false;
+    _atStop = {for (final a in _achievements.values) a.id: a.progress};
     await _providers.stop();
     await _store.close();
   }
@@ -353,6 +378,7 @@ class AchievementManager implements EngineService {
       _changedEarly.clear();
       _setEarly.clear();
       _restoredEarly.clear();
+      _atStop = const {};
     }
   }
 
@@ -387,7 +413,7 @@ class AchievementManager implements EngineService {
         final before = a.progress;
         final progress = _setEarly.contains(a.id)
             ? a.progress
-            : s.progress + a.progress;
+            : s.progress + a.progress - (_atStop[a.id] ?? 0);
         _apply(a, s.unlocked || a.isUnlocked, progress);
         if (!a.isUnlocked && a.type == AchievementType.progress) {
           if (a.progress != before) _notifyProgress(a);

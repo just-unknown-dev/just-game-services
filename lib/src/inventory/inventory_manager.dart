@@ -26,7 +26,7 @@ import 'inventory_item.dart';
 /// changes; an [InventoryItemChangedEvent] tells the game what one comes
 /// to once merged with what was saved. Changes are written to [storage] a
 /// moment later, together; [flush] writes them at once.
-class InventoryManager implements EngineService {
+final class InventoryManager implements EngineService {
   /// Saves to [storage] — the `jge_engine` database on disk by default.
   InventoryManager({
     ServiceStorage storage = const ServiceStorage.persistent(),
@@ -50,13 +50,35 @@ class InventoryManager implements EngineService {
   final Set<String> _changedEarly = {};
   final Set<String> _setEarly = {};
 
+  /// The quantities when it last stopped: what changes while it is stopped
+  /// is added to what is saved when it starts again.
+  Map<String, int> _atStop = const {};
+
   /// Where it saves.
   ServiceStorage get storage => _store.storage;
 
+  /// Whether it has started and read what was saved. For `JustCloudSync`.
+  @internal
+  bool get isLoaded => _context != null && _loaded;
+
+  /// Whether a database is open for it to save to: false for
+  /// [ServiceStorage.none], or one that couldn't be read. For
+  /// `JustCloudSync`.
+  @internal
+  bool get isSaving => _store.isOpen;
+
   /// Defines [item]: from now on its quantity is kept to its
   /// [InventoryItem.maxStack]. It is listed in [allQuantities] from now on,
-  /// at 0 if the player holds none.
+  /// at 0 if the player holds none. Throws an [ArgumentError] for a
+  /// negative [InventoryItem.maxStack].
   void define(InventoryItem item) {
+    if (item.maxStack < 0) {
+      throw ArgumentError.value(
+        item.maxStack,
+        'item.maxStack',
+        'must not be negative',
+      );
+    }
     _definitions[item.id] = item;
     final current = _quantities[item.id] ?? 0;
     _quantities[item.id] = current.clamp(0, item.maxStack);
@@ -84,13 +106,18 @@ class InventoryManager implements EngineService {
       _loaded = true;
       _changedEarly.clear();
       _setEarly.clear();
+      _atStop = const {};
     }
   }
 
   /// Writes what changed and lets go of its storage. Called by the engine.
+  /// Started again, it reads what was saved again, and keeps what changed
+  /// meanwhile.
   @override
   Future<void> stop() async {
     _context = null;
+    _loaded = false;
+    _atStop = Map.of(_quantities);
     await _store.close();
   }
 
@@ -129,6 +156,10 @@ class InventoryManager implements EngineService {
   /// its [InventoryItem.maxStack].
   void setQuantity(String itemId, int value) =>
       _set(itemId, value, outright: true);
+
+  /// The most of [itemId] the player can hold. For `JustCloudSync`.
+  @internal
+  int maxStackOf(String itemId) => _maxStack(itemId);
 
   int _maxStack(String itemId) =>
       _definitions[itemId]?.maxStack ?? InventoryItem.defaultMaxStack;
@@ -175,13 +206,13 @@ class InventoryManager implements EngineService {
           _quantities[id] = quantity;
           continue;
         }
-        final added = getQuantity(id);
+        final held = getQuantity(id);
         final merged = _setEarly.contains(id)
-            ? added
-            : (added >= max - quantity ? max : quantity + added);
+            ? held
+            : (quantity + held - (_atStop[id] ?? 0)).clamp(0, max).toInt();
         _quantities[id] = merged;
         if (merged != quantity) _store.markChanged(id);
-        if (merged != added) _changed(id, added, merged);
+        if (merged != held) _changed(id, held, merged);
       }
     }
     for (final id in _changedEarly) {

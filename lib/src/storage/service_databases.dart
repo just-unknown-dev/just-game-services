@@ -25,6 +25,9 @@ import 'service_storage.dart';
 /// knows it by its storage's name plus `-memory` and a number, so that
 /// neither another engine's nor a file of the same name is mixed up with
 /// it.
+///
+/// Internal: a game reaches a service's data through the service.
+@internal
 final class ServiceDatabases implements ContextResource {
   ServiceDatabases._();
 

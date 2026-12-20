@@ -3,14 +3,15 @@ library;
 
 /// An item a game defines (`InventoryManager.define`): what it is called,
 /// and how many the player can hold.
-class InventoryItem {
+final class InventoryItem {
   /// The item [id], shown to players as [name], of which the player holds
-  /// at most [maxStack] (not negative).
+  /// at most [maxStack] (not negative: `InventoryManager.define` refuses
+  /// it).
   const InventoryItem({
     required this.id,
     required this.name,
     this.maxStack = defaultMaxStack,
-  }) : assert(maxStack >= 0, 'maxStack must not be negative');
+  });
 
   /// How many of an item the player can hold unless it says otherwise —
   /// and of an item never defined.

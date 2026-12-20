@@ -219,4 +219,24 @@ void main() {
     expect(manager.getBalance('coins'), 110);
     expect(changes, ['coins 0->10', 'gems 0->3', 'coins 10->110']);
   });
+
+  test(
+    'a change made while it was stopped is kept when it starts again',
+    () async {
+      useTemporaryFolders();
+      final storage = newPersistentStorage();
+      final manager = CurrencyManager(storage: storage);
+      final engine = await engineWith([manager]);
+      manager.add('gold', 5);
+      await engine.services.remove(manager);
+      manager.add('gold', 2);
+      manager.spend('gold', 1);
+      await engine.services.add(manager);
+      expect(manager.getBalance('gold'), 6);
+      await manager.flush();
+      expect(await rowsOf(engine, storage, 'jge_currency'), [
+        {'currency_id': 'gold', 'balance': 6},
+      ]);
+    },
+  );
 }

@@ -60,6 +60,8 @@ Achievements, sign-in, leaderboards and ads reach a platform (Play Games, Game C
 | `JustCloudAnalyticsService(analytics)` | The SDK's `JustCloudAnalytics`, started and stopped with the engine |
 | `JustCloudSync(auth)` | Keeps `AchievementManager`, `CurrencyManager` and `InventoryManager` in the cloud, under the player's `jcs.services` key. List it after the services it keeps |
 
+`JustCloudSync` loads when a player signs in, merging the cloud's copy with the device's: two devices that each earned 10 coins end with both. It saves a moment after a change, when the app is paused, when the engine stops, and before a player signs out through `engine.auth`. What it knows of the cloud copy is kept beside the progress, in the services' own storage, so progress lost with its storage is never taken for progress spent. Another player's progress is kept aside on the device, with what they hadn't saved, until they sign in again; a guest whose session ended keeps theirs as the new guest. To keep a guest's progress when they make an account, link it (`JustCloudAuth.linkGoogle`, `linkUsername`) rather than signing in to another account.
+
 ```dart
 import 'package:just_cloud_services_flutter_sdk/just_cloud_services_flutter_sdk.dart';
 import 'package:just_game_engine/just_game_engine.dart';

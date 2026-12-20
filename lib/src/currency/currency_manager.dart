@@ -25,7 +25,7 @@ import 'currency_events.dart';
 /// tells the game what one comes to once merged with what was saved.
 /// Changes are written to [storage] a moment later, together; [flush]
 /// writes them at once.
-class CurrencyManager implements EngineService {
+final class CurrencyManager implements EngineService {
   /// Saves to [storage] — the `jge_engine` database on disk by default.
   CurrencyManager({
     ServiceStorage storage = const ServiceStorage.persistent(),
@@ -50,8 +50,22 @@ class CurrencyManager implements EngineService {
   final Set<String> _changedEarly = {};
   final Set<String> _setEarly = {};
 
+  /// The balances when it last stopped: what changes while it is stopped
+  /// is added to what is saved when it starts again.
+  Map<String, int> _atStop = const {};
+
   /// Where it saves.
   ServiceStorage get storage => _store.storage;
+
+  /// Whether it has started and read what was saved. For `JustCloudSync`.
+  @internal
+  bool get isLoaded => _context != null && _loaded;
+
+  /// Whether a database is open for it to save to: false for
+  /// [ServiceStorage.none], or one that couldn't be read. For
+  /// `JustCloudSync`.
+  @internal
+  bool get isSaving => _store.isOpen;
 
   /// Opens its storage and reads the saved balances. Called by the engine;
   /// a storage that fails is reported and the balances live in memory.
@@ -75,13 +89,18 @@ class CurrencyManager implements EngineService {
       _loaded = true;
       _changedEarly.clear();
       _setEarly.clear();
+      _atStop = const {};
     }
   }
 
   /// Writes what changed and lets go of its storage. Called by the engine.
+  /// Started again, it reads what was saved again, and keeps what changed
+  /// meanwhile.
   @override
   Future<void> stop() async {
     _context = null;
+    _loaded = false;
+    _atStop = Map.of(_balances);
     await _store.close();
   }
 
@@ -158,13 +177,13 @@ class CurrencyManager implements EngineService {
           _balances[id] = balance;
           continue;
         }
-        final added = getBalance(id);
+        final held = getBalance(id);
         final merged = _setEarly.contains(id)
-            ? added
-            : (added >= _kMax - balance ? _kMax : balance + added);
+            ? held
+            : _clamp(balance + held - (_atStop[id] ?? 0));
         _balances[id] = merged;
         if (merged != balance) _store.markChanged(id);
-        if (merged != added) _changed(id, added, merged);
+        if (merged != held) _changed(id, held, merged);
       }
     }
     for (final id in _changedEarly) {

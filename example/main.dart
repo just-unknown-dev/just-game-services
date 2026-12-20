@@ -1,7 +1,7 @@
 // Game services in an engine: an achievement, a wallet and an inventory,
 // saved between runs, with a provider that only prints what it is told.
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:just_game_engine/just_game_engine.dart';
 import 'package:just_game_services/just_game_services.dart';
 
@@ -55,14 +55,11 @@ Future<void> main() async {
   await engine.currency.flush(); // or wait: changes are written a moment later
 
   runApp(
-    MaterialApp(
-      home: Scaffold(
-        body: Center(
-          child: Text(
-            'Coins: ${engine.currency.getBalance('coins')}, '
-            'keys: ${engine.inventory.getQuantity('key')}',
-          ),
-        ),
+    Center(
+      child: Text(
+        'Coins: ${engine.currency.getBalance('coins')}, '
+        'keys: ${engine.inventory.getQuantity('key')}',
+        textDirection: TextDirection.ltr,
       ),
     ),
   );

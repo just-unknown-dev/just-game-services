@@ -5,7 +5,7 @@ import 'package:just_game_engine/just_game_engine.dart';
 import 'auth_user.dart';
 
 /// Fired when a player successfully signs in via any `AuthProvider`.
-class AuthSignedInEvent extends GameEvent {
+final class AuthSignedInEvent extends GameEvent {
   /// The event for [user], who signed in.
   AuthSignedInEvent({required this.user});
 
@@ -14,7 +14,7 @@ class AuthSignedInEvent extends GameEvent {
 }
 
 /// Fired when the current player signs out.
-class AuthSignedOutEvent extends GameEvent {
+final class AuthSignedOutEvent extends GameEvent {
   /// The event.
   AuthSignedOutEvent();
 }

@@ -20,7 +20,7 @@ enum AuthPlatform {
 }
 
 /// A signed-in player returned by an `AuthProvider`.
-class AuthUser {
+final class AuthUser {
   /// The player [uid], called [displayName] on [platform].
   const AuthUser({
     required this.uid,

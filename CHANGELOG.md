@@ -5,6 +5,20 @@ Just Cloud Services: `just_cloud_services_flutter_sdk` 1.3.0 up to, not includin
 - Just Cloud Services for the engine's services, in `lib/src/cloud`, now that the SDK (`just_cloud_services_flutter_sdk` 1.3.0) needs no engine: `JustCloudAuthProvider` signs players in through `AuthManager` with the SDK's `JustCloudAuth`; `JustCloudLeaderboardProvider` sends `LeaderboardManager`'s scores through `JustCloudLeaderboards`; `JustCloudAnalyticsService` starts and stops `JustCloudAnalytics` with the engine; and `JustCloudSync`, moved from the SDK, keeps the achievements, currency and inventory in the cloud. The README's "Supported Just Cloud Services versions" says which SDK versions each release works with.
 - `AchievementManager.restore(id, unlocked:, progress:)` sets an achievement to a state kept elsewhere, such as a cloud save (Just Cloud Services' sync). Unlike `unlock` and `setProgress` it may lock one again and lower its progress, so a player signing in on another's device gets their own. One not defined yet gets the state when it is; one restored before the service starts wins over what was saved.
 - `AchievementUnlockedEvent.restored` and `AchievementProgressUpdatedEvent.restored` say whether the change came from `restore`, so a game can leave out the toast. A restored unlock is still told to the platform provider.
+- `JustCloudSync` keeps what it knows of the cloud copy (whose progress the services hold, and the copy it last loaded or saved) beside the progress, in the services' own storage, in a `jcs_sync` table; services that save nowhere keep it in memory. Progress lost with its storage is added to the player's again, never taken for progress spent.
+  - Before it applies a merge, it notes what the services are about to hold, and before it sends a save, what it sends. The cloud copy names each device's last save (`saves`), so a save whose answer was lost isn't counted twice, and a merge cut short by a crash is finished from the copy the services saved.
+  - When its engine stops, it sends what changed only if the cloud still has the copy it last loaded or saved; otherwise the next start merges. It never changes the services as they stop.
+  - A guest whose session ended, replaced by a new guest, keeps their progress. Another player's progress, with what they hadn't saved, is kept aside on the device and given back when they sign in again (the last 8 players). Signing out through `engine.auth` (`JustCloudAuthProvider.signOut`) saves first, for up to five seconds.
+  - Achievements saved but not defined yet are saved, and replaced, with the rest: the next player doesn't get them.
+  - A call that would leave with another player's access token (one signing in as it goes) is refused.
+  - A load that failed is tried again within `checkEvery`. Services added to the engine later are kept from the next save on. `loadedFor` and `error` are `ValueListenable`s; `error` holds any error, not only a `PlayersException`. `JustCloudSync.using` is for tests, and takes the sign-in, the data API's address and an HTTP client.
+- Every class is `final` except the providers (`AchievementProvider`, `AuthProvider`, `LeaderboardProvider`, `AdsProvider`) and their no-op defaults, which games implement or extend.
+- `AdsManager`'s signals (`consentStatus`, `sdkReady` and the ready signals) are read-only `ValueListenable`s. `AdsProvider.dispose()` returns a `Future`, and the manager's `stop()` waits for it.
+- A service stopped and started again (`engine.services.remove`, then `add`) reads what was saved again, and keeps what changed while it was stopped.
+- `InventoryManager.define` throws an `ArgumentError` for a negative `maxStack`, in every build (`InventoryItem` asserted it, in debug builds only).
+- `LeaderboardEntry.rank` is 0 when the platform didn't say.
+- `ServiceDatabases` is no longer exported: a game reaches a service's data through the service.
+- The example needs only `flutter/widgets.dart`.
 
 ## 0.1.0 - 2026-11-22
 
@@ -28,7 +42,6 @@ The game services of just_game_engine 1.x, which built them into every engine. F
 - `InventoryItem.defaultMaxStack` (999999), the stack of an item never defined.
 - `RewardedAdResult`.
 - `JustAdSize` equals another of the same width and height.
-- `ServiceDatabases.isFileOpen(name)`, for tests.
 - An example, `example/main.dart`.
 
 ### Changed

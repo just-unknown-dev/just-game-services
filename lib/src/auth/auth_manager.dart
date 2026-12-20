@@ -30,7 +30,7 @@ import 'auth_user.dart';
 /// ```
 ///
 /// What the provider throws is reported, never thrown at the game.
-class AuthManager implements EngineService {
+final class AuthManager implements EngineService {
   final _providers = ProviderLifecycle<AuthProvider>(
     NoOpAuthProvider(),
     owner: 'AuthManager',

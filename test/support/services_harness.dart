@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_game_engine/just_game_engine.dart';
 import 'package:just_game_services/just_game_services.dart';
+import 'package:just_game_services/src/storage/service_databases.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
 /// The storage the tests use unless they test another.

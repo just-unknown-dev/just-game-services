@@ -28,7 +28,7 @@ import '../leaderboards/leaderboard_provider.dart';
 /// dashboard. There is no built-in screen, so [showLeaderboard] does
 /// nothing: draw what [boards]' `top` and `myScore` return. Calls throw
 /// `DataException`; the manager reports what its own calls throw.
-class JustCloudLeaderboardProvider implements LeaderboardProvider {
+final class JustCloudLeaderboardProvider implements LeaderboardProvider {
   /// Sends scores through [boards].
   JustCloudLeaderboardProvider(this.boards);
 

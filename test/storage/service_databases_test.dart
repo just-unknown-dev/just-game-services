@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:just_database/just_database.dart';
 import 'package:just_game_engine/just_game_engine.dart';
 import 'package:just_game_services/just_game_services.dart';
+import 'package:just_game_services/src/storage/service_databases.dart';
 
 import '../support/services_harness.dart';
 

@@ -2,7 +2,7 @@
 library;
 
 /// A single entry returned from a leaderboard query.
-class LeaderboardEntry {
+final class LeaderboardEntry {
   /// [displayName]'s [score], at [rank].
   const LeaderboardEntry({
     required this.playerId,
@@ -20,6 +20,6 @@ class LeaderboardEntry {
   /// The score.
   final int score;
 
-  /// Its place on the leaderboard, from 1.
+  /// Its place on the leaderboard, from 1; 0 when the platform didn't say.
   final int rank;
 }

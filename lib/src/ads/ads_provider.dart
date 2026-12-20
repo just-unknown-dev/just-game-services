@@ -45,8 +45,8 @@ abstract class AdsProvider {
   bool get isAppOpenAdReady;
 
   /// Lets go of the ad SDK: when the manager stops, or when another
-  /// provider replaces this one.
-  void dispose();
+  /// provider replaces this one. The manager's stop waits for it.
+  Future<void> dispose();
 }
 
 /// Default no-op provider — all methods silently succeed, no ads are shown.
@@ -89,5 +89,5 @@ class NoOpAdsProvider implements AdsProvider {
   bool get isAppOpenAdReady => false;
 
   @override
-  void dispose() {}
+  Future<void> dispose() async {}
 }

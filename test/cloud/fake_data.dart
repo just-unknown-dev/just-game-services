@@ -38,6 +38,10 @@ class FakeData {
   /// Called with each call, before it's answered.
   void Function(String call)? onCall;
 
+  /// Whether the next change is made and its answer lost: a 500 comes back
+  /// instead, as when the connection drops after the change was saved.
+  bool loseNextChange = false;
+
   /// Each `POST events` request's events.
   final eventRequests = <List<Map<String, Object?>>>[];
 
@@ -96,7 +100,12 @@ class FakeData {
           ],
         });
       case ('POST', ['data']):
-        return _change(data.putIfAbsent(me, () => {}), body);
+        final answer = _change(data.putIfAbsent(me, () => {}), body);
+        if (loseNextChange && answer.statusCode == 200) {
+          loseNextChange = false;
+          return _error(500, 'The answer was lost.');
+        }
+        return answer;
       case ('GET', ['boards', final id]):
         final board = boards[id];
         if (board == null) return _error(404, 'No leaderboard "$id".');

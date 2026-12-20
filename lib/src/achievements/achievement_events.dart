@@ -11,7 +11,7 @@ import 'package:just_game_engine/just_game_engine.dart';
 ///   showUnlockToast(e.name);
 /// });
 /// ```
-class AchievementUnlockedEvent extends GameEvent {
+final class AchievementUnlockedEvent extends GameEvent {
   /// The event for the achievement [id], called [name].
   AchievementUnlockedEvent({
     required this.id,
@@ -35,7 +35,7 @@ class AchievementUnlockedEvent extends GameEvent {
 ///
 /// [percentComplete] is from 0 to 100. When the goal is reached, an
 /// [AchievementUnlockedEvent] follows it.
-class AchievementProgressUpdatedEvent extends GameEvent {
+final class AchievementProgressUpdatedEvent extends GameEvent {
   /// The event for the achievement [id], now [percentComplete] complete.
   AchievementProgressUpdatedEvent({
     required this.id,

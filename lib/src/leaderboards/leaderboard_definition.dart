@@ -11,7 +11,7 @@ library;
 ///   iosLeaderboardId: 'your_ios_leaderboard_id',
 /// ));
 /// ```
-class LeaderboardDefinition {
+final class LeaderboardDefinition {
   /// The leaderboard [id], with its id on each platform that has it.
   const LeaderboardDefinition({
     required this.id,

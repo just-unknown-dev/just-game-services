@@ -59,6 +59,14 @@ class FakePlayers {
 
   String _id() => 'p${(_next++).toString().padLeft(25, '0')}';
 
+  /// An access token shaped as the players function's: a JWT whose `sub`
+  /// is the player ID (unsigned here; the fake knows its own).
+  String _accessToken(String id) {
+    String part(Object json) =>
+        base64Url.encode(utf8.encode(jsonEncode(json))).replaceAll('=', '');
+    return '${part({'alg': 'none'})}.${part({'sub': id, 'n': _next++})}.x';
+  }
+
   Map<String, Object?> _view(String id) => {
     'id': id,
     'created': '2026-12-11T10:00:00.000Z',
@@ -68,7 +76,7 @@ class FakePlayers {
 
   Map<String, Object?> _signedIn(String id) {
     final session = '$id.s${_next++}';
-    final token = 'a${_next++}';
+    final token = _accessToken(id);
     sessions[session] = id;
     access[token] = id;
     if (issuesAmr) amr[token] = _methods(id);
@@ -86,7 +94,7 @@ class FakePlayers {
   /// A link's answer: the player, and from 1.2.0 a new access token.
   Map<String, Object?> _linked(String id) {
     if (!linkAnswersToken) return {'player': _view(id)};
-    final token = 'a${_next++}';
+    final token = _accessToken(id);
     access[token] = id;
     if (issuesAmr) amr[token] = _methods(id);
     return {'player': _view(id), 'accessToken': token, 'expiresIn': 3600};

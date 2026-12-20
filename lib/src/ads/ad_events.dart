@@ -20,7 +20,7 @@ enum AdType {
 }
 
 /// Fired when an ad has finished loading.
-class AdLoadedEvent extends GameEvent {
+final class AdLoadedEvent extends GameEvent {
   /// The event for an ad of [adType].
   AdLoadedEvent({required this.adType});
 
@@ -29,7 +29,7 @@ class AdLoadedEvent extends GameEvent {
 }
 
 /// Fired when an ad fails to load.
-class AdFailedToLoadEvent extends GameEvent {
+final class AdFailedToLoadEvent extends GameEvent {
   /// The event for an ad of [adType], which failed with [error].
   AdFailedToLoadEvent({required this.adType, required this.error});
 
@@ -41,7 +41,7 @@ class AdFailedToLoadEvent extends GameEvent {
 }
 
 /// Fired when an ad is displayed to the user.
-class AdShownEvent extends GameEvent {
+final class AdShownEvent extends GameEvent {
   /// The event for an ad of [adType].
   AdShownEvent({required this.adType});
 
@@ -50,7 +50,7 @@ class AdShownEvent extends GameEvent {
 }
 
 /// Fired when an ad overlay is dismissed by the user.
-class AdDismissedEvent extends GameEvent {
+final class AdDismissedEvent extends GameEvent {
   /// The event for an ad of [adType].
   AdDismissedEvent({required this.adType});
 
@@ -59,7 +59,7 @@ class AdDismissedEvent extends GameEvent {
 }
 
 /// Fired when a rewarded ad grants its reward.
-class AdRewardedEvent extends GameEvent {
+final class AdRewardedEvent extends GameEvent {
   /// The event for [reward].
   AdRewardedEvent({required this.reward});
 
@@ -68,7 +68,7 @@ class AdRewardedEvent extends GameEvent {
 }
 
 /// Fired when the UMP consent status changes.
-class AdConsentStatusChangedEvent extends GameEvent {
+final class AdConsentStatusChangedEvent extends GameEvent {
   /// The event for the new [status].
   AdConsentStatusChangedEvent({required this.status});
 

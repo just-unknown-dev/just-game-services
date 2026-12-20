@@ -39,7 +39,7 @@ import 'leaderboard_provider.dart';
 /// ```
 ///
 /// What the provider throws is reported, never thrown at the game.
-class LeaderboardManager implements EngineService {
+final class LeaderboardManager implements EngineService {
   final Map<String, LeaderboardDefinition> _leaderboards = {};
   final _providers = ProviderLifecycle<LeaderboardProvider>(
     NoOpLeaderboardProvider(),

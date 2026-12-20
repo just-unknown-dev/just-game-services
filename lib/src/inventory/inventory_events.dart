@@ -5,7 +5,7 @@ import 'package:just_game_engine/just_game_engine.dart';
 
 /// Fired on the world's event bus when how many of an item the player
 /// holds changes.
-class InventoryItemChangedEvent extends GameEvent {
+final class InventoryItemChangedEvent extends GameEvent {
   /// The event for [itemId], whose quantity went from [previousQuantity] to
   /// [newQuantity].
   InventoryItemChangedEvent({

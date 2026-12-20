@@ -4,7 +4,7 @@ library;
 import 'package:just_game_engine/just_game_engine.dart';
 
 /// Fired on the world's event bus when a currency's balance changes.
-class CurrencyChangedEvent extends GameEvent {
+final class CurrencyChangedEvent extends GameEvent {
   /// The event for [currencyId], whose balance went from [previousBalance]
   /// to [newBalance].
   CurrencyChangedEvent({

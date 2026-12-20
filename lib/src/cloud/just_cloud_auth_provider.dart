@@ -6,6 +6,7 @@ import 'package:just_cloud_services_flutter_sdk/just_cloud_services_flutter_sdk.
 
 import '../auth/auth_provider.dart';
 import '../auth/auth_user.dart';
+import 'saves_before_sign_out.dart';
 
 /// Signs players in to Just Cloud Services through the engine's
 /// `AuthManager`:
@@ -26,7 +27,7 @@ import '../auth/auth_user.dart';
 /// [auth] itself for the reason, and for Google, usernames, linking and
 /// deleting: its methods throw `PlayersException` with words a game can
 /// show.
-class JustCloudAuthProvider implements AuthProvider {
+final class JustCloudAuthProvider implements AuthProvider {
   /// Signs in through [auth], which the game's other Just Cloud Services
   /// classes share.
   JustCloudAuthProvider(this.auth);
@@ -42,9 +43,14 @@ class JustCloudAuthProvider implements AuthProvider {
   @override
   Future<AuthUser?> signIn() async => _user(await auth.signIn());
 
-  /// Ends this device's session; never throws.
+  /// Saves the player's progress first, when a `JustCloudSync` keeps it
+  /// (for up to five seconds: what isn't saved stays on the device for
+  /// them), then ends this device's session. Never throws.
   @override
-  Future<void> signOut() => auth.signOut();
+  Future<void> signOut() async {
+    await saveBeforeSignOut(auth);
+    await auth.signOut();
+  }
 
   @override
   bool get isSignedIn => auth.isSignedIn;

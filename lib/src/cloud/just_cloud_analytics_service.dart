@@ -23,7 +23,7 @@ import 'package:just_game_engine/just_game_engine.dart';
 ///
 /// Starting sends `session_start`, and stopping `session_end` and what's
 /// waiting; `JustCloudAnalytics` says the rest.
-class JustCloudAnalyticsService implements EngineService {
+final class JustCloudAnalyticsService implements EngineService {
   /// Starts and stops [analytics] with the engine.
   JustCloudAnalyticsService(this.analytics);
 

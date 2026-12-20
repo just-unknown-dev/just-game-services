@@ -166,4 +166,37 @@ void main() {
     expect(manager.getQuantity('potion'), 5, reason: 'kept to its stack');
     expect(changes, ['potion 0->4', 'potion 4->5']);
   });
+
+  test(
+    'a change made while it was stopped is kept when it starts again',
+    () async {
+      useTemporaryFolders();
+      final storage = newPersistentStorage();
+      final manager = InventoryManager(storage: storage);
+      final engine = await engineWith([manager]);
+      manager.addItem('arrow', amount: 5);
+      await engine.services.remove(manager);
+      manager.addItem('arrow', amount: 2);
+      manager.consumeItem('arrow');
+      await engine.services.add(manager);
+      expect(manager.getQuantity('arrow'), 6);
+      await manager.flush();
+      expect(await rowsOf(engine, storage, 'jge_inventory'), [
+        {'item_id': 'arrow', 'quantity': 6},
+      ]);
+    },
+  );
+
+  test('an item that would hold fewer than none is refused', () async {
+    final engine = await engineWith([InventoryManager(storage: memory)]);
+    expect(
+      () => engine.inventory.define(
+        const InventoryItem(id: 'odd', name: 'Odd', maxStack: -1),
+      ),
+      throwsA(
+        isA<ArgumentError>().having((e) => e.name, 'name', 'item.maxStack'),
+      ),
+    );
+    expect(engine.inventory.allQuantities, isEmpty);
+  });
 }
