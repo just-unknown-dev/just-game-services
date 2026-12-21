@@ -2,7 +2,11 @@
 // service: sends paced and coalesced, each player's brought back at
 // sign-in.
 
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:just_cloud_services_flutter_sdk/just_cloud_services_flutter_sdk.dart';
 import 'package:just_game_engine/just_game_engine.dart';
 import 'package:just_game_services/just_game_services.dart';
@@ -186,6 +190,135 @@ void main() {
     await restored(provider);
     expect(server.progress[auth.player.value!.id]?['first-win'], isNull);
   });
+
+  for (final lost in [false, true]) {
+    test(
+      'a reward the unlock paid shows in the engine\'s currency'
+      '${lost ? ', even when the answer that said so was lost' : ''}',
+      () async {
+        // The unlock pays 50 coins, once.
+        var unlocked = false;
+        var losing = lost;
+        const reward = {
+          'currencies': {'coins': 50},
+          'items': <String, int>{},
+        };
+        Map<String, Object?> firstWin() => {
+          'id': 'first-win',
+          'name': 'First win',
+          'goal': 1,
+          'reward': reward,
+          'progress': unlocked ? 1 : 0,
+          'unlocked': unlocked,
+          'unlockedAt': unlocked ? '2026-12-21T10:00:00Z' : null,
+        };
+        final client = MockClient((req) async {
+          final (status, body) = switch ((
+            req.method,
+            req.url.path.replaceFirst('/v1/dustline/', ''),
+          )) {
+            ('GET', 'achievements') => (
+              200,
+              {
+                'achievements': [firstWin()],
+                'hidden': 0,
+              },
+            ),
+            ('GET', 'economy') => (
+              200,
+              {
+                'currencies': [
+                  {
+                    'id': 'coins',
+                    'name': 'Coins',
+                    'max': 1000,
+                    'balance': unlocked ? 150 : 100,
+                  },
+                ],
+              },
+            ),
+            ('POST', 'achievements/first-win') => () {
+              final now = !unlocked;
+              unlocked = true;
+              if (losing) {
+                losing = false;
+                return (
+                  503,
+                  <String, Object?>{
+                    'errors': ['Busy.'],
+                  },
+                );
+              }
+              return (
+                200,
+                {
+                  'achievement': firstWin(),
+                  'unlockedNow': now,
+                  if (now)
+                    'reward': {
+                      'granted': reward,
+                      'balances': {'coins': 150},
+                      'items': <String, int>{},
+                    },
+                },
+              );
+            }(),
+            _ => (404, <String, Object?>{'errors': <String>[]}),
+          };
+          return http.Response(
+            jsonEncode(body),
+            status,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+
+        final manager = AchievementManager(storage: memory)
+          ..define(_firstWin());
+        final currency = CurrencyManager(storage: memory);
+        final bridge = JustCloudEconomyBridge(
+          JustCloudEconomy(
+            auth,
+            apiUrl: 'https://data.example/',
+            client: client,
+          ),
+          currency: currency,
+        )..start();
+        addTearDown(bridge.dispose);
+        final paid = <(String, int?)>[];
+        final provider = JustCloudAchievementProvider(
+          JustCloudAchievements(
+            auth,
+            apiUrl: 'https://data.example/',
+            client: client,
+          ),
+          manager: manager,
+          economy: bridge,
+          onReward: (a, r) => paid.add((a.id, r.granted.currencies['coins'])),
+          every: _every,
+        );
+        manager.registerProvider(provider);
+        final engine = await engineWith([
+          AuthManager()..registerProvider(JustCloudAuthProvider(auth)),
+          currency,
+          manager,
+        ]);
+        await engine.auth.signIn();
+        await restored(provider);
+        while (engine.currency.getBalance('coins') != 100) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+
+        engine.achievements.unlock('first-win');
+        await provider.flush();
+        for (var i = 0; i < 100 && currency.getBalance('coins') != 150; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        expect(engine.currency.getBalance('coins'), 150);
+        expect(bridge.wallet.value!.currencies.single.balance, 150);
+        expect(paid, lost ? isEmpty : [('first-win', 50)]);
+      },
+    );
+  }
 
   test('JustCloudSync with keepAchievements false leaves them out', () async {
     final sync = JustCloudSync.using(

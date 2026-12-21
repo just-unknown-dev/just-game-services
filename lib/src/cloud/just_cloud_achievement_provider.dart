@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:just_cloud_services_flutter_sdk/just_cloud_services_flutter_sdk.dart';
 
 import '../achievements/achievements.dart';
+import 'just_cloud_economy_bridge.dart';
 import 'saves_before_sign_out.dart';
 
 /// Sends the engine's achievements to Just Cloud Services, and brings each
@@ -50,14 +51,21 @@ import 'saves_before_sign_out.dart';
 /// `JustCloudSync`'s achievements (`keepAchievements: false`) when the
 /// cloud keeps them here.
 ///
+/// An achievement may pay a reward from the Economy service as it unlocks.
+/// Give the game's [economy] bridge, and its managers show the new balances;
+/// [onReward] hears what each unlock paid.
+///
 /// The cloud checks the number sent, not how the player earned it, as with
 /// scores.
 final class JustCloudAchievementProvider implements AchievementProvider {
   /// Sends through [achievements]; restores into [manager], when given, at
-  /// each sign-in.
+  /// each sign-in, and refreshes [economy], when given, once a reward is
+  /// paid.
   JustCloudAchievementProvider(
     this.achievements, {
     this.manager,
+    this.economy,
+    this.onReward,
     this.every = const Duration(seconds: 1),
     this.tries = 4,
   });
@@ -68,6 +76,13 @@ final class JustCloudAchievementProvider implements AchievementProvider {
   /// The engine's achievements, which each player's come back into when
   /// they sign in.
   final AchievementManager? manager;
+
+  /// The game's wallet, read again when an unlock pays a reward.
+  final JustCloudEconomyBridge? economy;
+
+  /// Called once for each reward paid to the signed-in player, to show it.
+  final void Function(CloudAchievement achievement, CloudReward reward)?
+  onReward;
 
   /// The least time between two sends for one achievement.
   final Duration every;
@@ -297,6 +312,7 @@ final class JustCloudAchievementProvider implements AchievementProvider {
             : await achievements.progress(id, steps);
         _heard(id, want.player, answer.achievement);
         _error.value = null;
+        _paid(want.player, answer);
         return;
       } on Object catch (e) {
         final retry = attempt < tries && _passing(e);
@@ -324,6 +340,18 @@ final class JustCloudAchievementProvider implements AchievementProvider {
     if (a.unlocked || progress > engine.progress) {
       m.restore(id, unlocked: a.unlocked, progress: progress);
     }
+  }
+
+  /// Shows the reward [answer] paid. One unlocked already, which this device
+  /// didn't know, paid its reward then (another device's, or a send whose
+  /// answer was lost): the wallet is read for it too.
+  void _paid(String player, AchievementProgress answer) {
+    if (_auth.player.value?.id != player) return;
+    final a = answer.achievement;
+    final reward = answer.reward;
+    if (reward == null && !(a.unlocked && a.reward != null)) return;
+    if (economy case final bridge?) unawaited(_quietly(bridge.refresh));
+    if (reward != null) onReward?.call(a, reward);
   }
 
   /// Whether [e] passes: the network, a busy service, or the pace.

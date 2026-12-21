@@ -57,7 +57,7 @@ Achievements, sign-in, leaderboards and ads reach a platform (Play Games, Game C
 |-------|----------|
 | `JustCloudAuthProvider(auth)` | The SDK's `JustCloudAuth` to `AuthManager`: `engine.auth.signIn()` resumes the player kept on the device, or makes an anonymous one |
 | `JustCloudLeaderboardProvider(boards)` | The SDK's `JustCloudLeaderboards` to `LeaderboardManager`: `engine.leaderboard.submitScore` sends to the board with the same id |
-| `JustCloudAchievementProvider(achievements, manager:)` | The SDK's `JustCloudAchievements` to `AchievementManager`: unlocks and progress go to the achievement with the same id, and each player's come back when they sign in |
+| `JustCloudAchievementProvider(achievements, manager:, economy:)` | The SDK's `JustCloudAchievements` to `AchievementManager`: unlocks and progress go to the achievement with the same id, and each player's come back when they sign in |
 | `JustCloudEconomyBridge(economy, currency:, inventory:)` | The SDK's `JustCloudEconomy` to `CurrencyManager` and `InventoryManager`: each player's wallet comes in when they sign in, and every buy, use, earn and redeemed purchase puts the server's answer in |
 | `JustCloudAnalyticsService(analytics)` | The SDK's `JustCloudAnalytics`, started and stopped with the engine |
 | `JustCloudSync(auth)` | Keeps `AchievementManager`, `CurrencyManager` and `InventoryManager` in the cloud, under the player's `jcs.services` key. List it after the services it keeps |
@@ -86,6 +86,8 @@ final bridge = JustCloudEconomyBridge(
 await bridge.buy('potion');
 // In EngineConfig.services: JustCloudSync(auth, keepWallet: false).
 ```
+
+An achievement may pay a reward as it unlocks, set in the dashboard. Give the achievement provider the bridge, `economy: bridge`, and the new balances come into the managers; `onReward: (achievement, reward) { … }` hears what each unlock paid, to show it.
 
 ```dart
 import 'package:just_cloud_services_flutter_sdk/just_cloud_services_flutter_sdk.dart';
