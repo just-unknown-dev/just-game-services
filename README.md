@@ -11,7 +11,7 @@ These were built into just_game_engine 1.x, created for every engine whether a g
 ```yaml
 dependencies:
   just_game_engine: ^2.1.0
-  just_game_services: ^0.1.0
+  just_game_services: ^0.2.0
 ```
 
 ```dart

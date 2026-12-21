@@ -20,17 +20,14 @@ import 'package:flutter/foundation.dart';
 @internal
 final class ProviderLifecycle<P extends Object> {
   /// [provider] to start with, for the service [owner] (named in what it
-  /// reports); [initialize] and [dispose] make the provider's own calls.
+  /// reports); `initialize` and `dispose` make the provider's own calls.
   ProviderLifecycle(
     P provider, {
     required this.owner,
-    required Future<void> Function(P provider) initialize,
-    required Future<void> Function(P provider) dispose,
-    void Function()? onReady,
-  }) : _current = provider,
-       _initialize = initialize,
-       _dispose = dispose,
-       _onReady = onReady;
+    required this._initialize,
+    required this._dispose,
+    this._onReady,
+  }) : _current = provider;
 
   /// The service's name, which starts each line it reports.
   final String owner;

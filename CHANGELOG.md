@@ -1,4 +1,4 @@
-## 0.2.0 (unreleased)
+## 0.2.0
 
 Just Cloud Services: `just_cloud_services_flutter_sdk` 1.4.0 up to, not including, 2.0.0.
 

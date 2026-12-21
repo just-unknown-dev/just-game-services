@@ -26,12 +26,8 @@ import 'service_storage.dart';
 @internal
 final class ServiceStore {
   /// A store for the service [owner] (named in what it reports), saving to
-  /// [storage]; [save] writes one key's current value.
-  ServiceStore(
-    this.storage, {
-    required this.owner,
-    required Future<void> Function(String key) save,
-  }) : _save = save;
+  /// [storage]; `save` writes one key's current value.
+  ServiceStore(this.storage, {required this.owner, required this._save});
 
   /// How long a change waits for others to be written with it.
   static const flushDelay = Duration(milliseconds: 250);
