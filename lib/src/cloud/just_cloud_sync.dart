@@ -202,10 +202,13 @@ final class ServicesState {
 /// save on; a service the engine hasn't got is left as the cloud has it.
 /// So are the achievements with [keepAchievements] false: for a game whose
 /// achievements the Achievements service keeps, through
-/// `JustCloudAchievementProvider`.
+/// `JustCloudAchievementProvider`; and the currency and inventory with
+/// [keepWallet] false, for a game whose Economy service keeps them, through
+/// `JustCloudEconomyBridge`.
 ///
 /// The cloud copy is as trustworthy as the device it came from: it backs
-/// progress up and carries it between devices, and is not an economy.
+/// progress up and carries it between devices, and is not an economy. For
+/// one, use the Economy service.
 final class JustCloudSync implements EngineService {
   /// [apiUrl] defaults to `JustCloud.initialize`'s options, then
   /// `JUST_CLOUD_DATA_API`.
@@ -216,6 +219,7 @@ final class JustCloudSync implements EngineService {
     Duration checkEvery = const Duration(seconds: 30),
     bool saveWhenPaused = true,
     bool keepAchievements = true,
+    bool keepWallet = true,
   }) : this._(
          auth,
          _PlayerGuard(client),
@@ -223,6 +227,7 @@ final class JustCloudSync implements EngineService {
          checkEvery,
          saveWhenPaused,
          keepAchievements,
+         keepWallet,
        );
 
   /// For tests: calls the data API at [apiUrl] through [client], and
@@ -236,6 +241,7 @@ final class JustCloudSync implements EngineService {
     Duration checkEvery = const Duration(seconds: 30),
     bool saveWhenPaused = false,
     bool keepAchievements = true,
+    bool keepWallet = true,
   }) : this._(
          auth,
          _PlayerGuard(client),
@@ -245,6 +251,7 @@ final class JustCloudSync implements EngineService {
          checkEvery,
          saveWhenPaused,
          keepAchievements,
+         keepWallet,
        );
 
   JustCloudSync._(
@@ -254,6 +261,7 @@ final class JustCloudSync implements EngineService {
     this.checkEvery,
     this.saveWhenPaused,
     this.keepAchievements,
+    this.keepWallet,
   ) : _data = data(_guard);
 
   /// The player data key it keeps them under.
@@ -271,6 +279,10 @@ final class JustCloudSync implements EngineService {
   /// Whether it keeps the engine's achievements; false leaves them to the
   /// Achievements service, and the copy it has of them as it is.
   final bool keepAchievements;
+
+  /// Whether it keeps the engine's currency and inventory; false leaves
+  /// them to the Economy service, and the copy it has of them as it is.
+  final bool keepWallet;
 
   final _PlayerGuard _guard;
   final JustCloudData _data;
@@ -445,10 +457,12 @@ final class JustCloudSync implements EngineService {
       if (keepAchievements)
         if (services.maybe<AchievementManager>() case final a?)
           _Kept(_Section.achievements, a),
-      if (services.maybe<CurrencyManager>() case final c?)
-        _Kept(_Section.currency, c),
-      if (services.maybe<InventoryManager>() case final i?)
-        _Kept(_Section.inventory, i),
+      if (keepWallet) ...[
+        if (services.maybe<CurrencyManager>() case final c?)
+          _Kept(_Section.currency, c),
+        if (services.maybe<InventoryManager>() case final i?)
+          _Kept(_Section.inventory, i),
+      ],
     ];
     return kept.every((k) => k.loaded) ? kept : null;
   }

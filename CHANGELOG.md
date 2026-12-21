@@ -4,6 +4,8 @@ Just Cloud Services: `just_cloud_services_flutter_sdk` 1.4.0 up to, not includin
 
 - `JustCloudAchievementProvider` sends `AchievementManager`'s unlocks and progress to Just Cloud Services' Achievements service (1.4.0) through the SDK's `JustCloudAchievements`, and, given the `manager`, brings each player's achievements back when they sign in: the device's are replaced, and another player's are locked again. Progress goes as the share of the dashboard's goal; changes to one achievement are sent at most once a second (`every`), the latest of them, and a send that failed for the network or a busy service is tried again (`tries`). `flush`, `restore`, `error` and `restoredFor` are public. Signing out through `engine.auth` sends what's waiting first.
 - `JustCloudSync(keepAchievements: false)` leaves the achievements to the Achievements service, and the cloud copy of them as it is.
+- `JustCloudEconomyBridge` shows the Economy service's wallet (1.4.0, the SDK's `JustCloudEconomy`) in `CurrencyManager` and `InventoryManager`: each player's balances and held items replace the device's when they sign in, items are defined with the catalog's name and max held, and `buy`, `use`, `earn`, `redeemPlay` and `redeemAppStore` put the server's answer in. `wallet`, `error` and `refresh` are public. A refresh that read before a change answered reads again.
+- `JustCloudSync(keepWallet: false)` leaves the currency and inventory to the Economy service.
 
 ## 0.1.0 - 2026-12-20
 
