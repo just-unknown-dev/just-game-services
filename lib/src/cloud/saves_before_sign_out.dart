@@ -12,14 +12,24 @@ final savesBeforeSignOut = Expando<Future<void> Function()>(
   'saves before sign-out',
 );
 
-/// Saves [auth]'s player's progress, if a `JustCloudSync` keeps it, for up
-/// to [wait]: what isn't saved by then stays on the device for them.
+/// By sign-in: what sends the player's achievements before they sign out.
+/// Set by an initialized `JustCloudAchievementProvider`; run by
+/// `JustCloudAuthProvider.signOut`.
+@internal
+final sendsBeforeSignOut = Expando<Future<void> Function()>(
+  'sends before sign-out',
+);
+
+/// Saves [auth]'s player's progress, if a `JustCloudSync` keeps it, and
+/// sends their achievements, if a `JustCloudAchievementProvider` does, for
+/// up to [wait]: what isn't saved by then stays on the device for them.
 @internal
 Future<void> saveBeforeSignOut(
   JustCloudAuth auth, {
   Duration wait = const Duration(seconds: 5),
 }) async {
-  if (savesBeforeSignOut[auth] case final save?) {
-    await save().timeout(wait, onTimeout: () {});
-  }
+  await Future.wait([
+    for (final save in [savesBeforeSignOut[auth], sendsBeforeSignOut[auth]])
+      if (save != null) save().timeout(wait, onTimeout: () {}),
+  ]);
 }

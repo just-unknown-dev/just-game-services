@@ -23,7 +23,7 @@ dependencies:
   # Just Cloud Services, which lib/src/cloud connects to the engine. The
   # README's "Supported Just Cloud Services versions" table and each
   # CHANGELOG entry state this range: change the three together.
-  just_cloud_services_flutter_sdk: ^1.3.0
+  just_cloud_services_flutter_sdk: ^1.4.0
   # 2.1.0 is the first engine on just_database 2.0 (2.0.0 pins ^1.4.2).
   just_game_engine: ^2.1.0
   just_database: ^2.0.0

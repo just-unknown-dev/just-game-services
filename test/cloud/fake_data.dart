@@ -29,6 +29,18 @@ class FakeData {
   /// Board ID -> player ID -> their best score.
   final scores = <String, Map<String, int>>{};
 
+  /// Achievement ID -> its settings, as the developer made it.
+  final achievements = <String, Map<String, Object?>>{};
+
+  /// Player ID -> achievement ID -> their progress, and when they unlocked
+  /// it.
+  final progress = <String, Map<String, ({int progress, String? at})>>{};
+
+  /// The least time between one player's changes to one achievement, as
+  /// the data function's once a second; none by default.
+  Duration achievementPace = Duration.zero;
+  final _lastChange = <String, DateTime>{};
+
   /// Each call, as `METHOD path` after `/v1/{game}/`.
   final calls = <String>[];
 
@@ -62,6 +74,31 @@ class FakeData {
         'period': '2026-12-11',
         'ends': '2026-12-12T00:00:00.000Z',
       };
+
+  /// Makes an achievement, as the developer does in the dashboard.
+  Map<String, Object?> achievement(
+    String id, {
+    int goal = 1,
+    bool hidden = false,
+  }) => achievements[id] = {
+    'id': id,
+    'name': id,
+    'description': '',
+    'goal': goal,
+    'points': 0,
+    if (hidden) 'hidden': true,
+  };
+
+  /// [a] as a player sees it, with their [state].
+  Map<String, Object?> _achievement(
+    Map<String, Object?> a,
+    ({int progress, String? at})? state,
+  ) => {
+    ...a,
+    'progress': state?.progress ?? 0,
+    'unlocked': state?.at != null,
+    'unlockedAt': state?.at,
+  };
 
   Future<http.Response> _answer(http.Request req) async {
     final prefix = '/v1/$game/';
@@ -116,6 +153,54 @@ class FakeData {
           'period': '2026-12-11',
           'players': rows.length,
           'scores': rows.take(limit).toList(),
+        });
+      case ('GET', ['achievements']):
+        final mine = progress[me] ?? const {};
+        final listed = <Map<String, Object?>>[];
+        var hidden = 0;
+        for (final a in achievements.values) {
+          final state = mine[a['id']];
+          if (a['hidden'] == true && state?.at == null) {
+            hidden++;
+            continue;
+          }
+          listed.add(_achievement(a, state));
+        }
+        return _ok({'achievements': listed, 'hidden': hidden});
+      case ('POST', ['achievements', final id]):
+        final a = achievements[id];
+        if (a == null) return _error(404, '$game has no achievement "$id".');
+        final goal = a['goal']! as int;
+        final asked = body['progress'];
+        final int target;
+        if (body['unlock'] == true && asked == null) {
+          target = goal;
+        } else if (body['unlock'] == null && asked is int && asked >= 0) {
+          target = asked < goal ? asked : goal;
+        } else {
+          return _error(400, 'Send {"progress": n} or {"unlock": true}.');
+        }
+        final mine = progress.putIfAbsent(me, () => {});
+        final was = mine[id];
+        if (was?.at != null || target <= (was?.progress ?? 0)) {
+          return _ok({
+            'achievement': _achievement(a, was),
+            'unlockedNow': false,
+          });
+        }
+        final now = DateTime.now();
+        final last = _lastChange['$me/$id'];
+        if (last != null && now.difference(last) < achievementPace) {
+          return _error(429, 'Progress on $id changes at most once a second.');
+        }
+        _lastChange['$me/$id'] = now;
+        final state = mine[id] = (
+          progress: target,
+          at: target >= goal ? '2026-12-11T10:00:00Z' : null,
+        );
+        return _ok({
+          'achievement': _achievement(a, state),
+          'unlockedNow': state.at != null,
         });
       case ('POST', ['boards', final id]):
         if (boards[id] == null) return _error(404, 'No leaderboard "$id".');

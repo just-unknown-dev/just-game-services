@@ -200,6 +200,9 @@ final class ServicesState {
 ///
 /// A service the engine gets after the sync started is kept from the next
 /// save on; a service the engine hasn't got is left as the cloud has it.
+/// So are the achievements with [keepAchievements] false: for a game whose
+/// achievements the Achievements service keeps, through
+/// `JustCloudAchievementProvider`.
 ///
 /// The cloud copy is as trustworthy as the device it came from: it backs
 /// progress up and carries it between devices, and is not an economy.
@@ -212,12 +215,14 @@ final class JustCloudSync implements EngineService {
     http.Client? client,
     Duration checkEvery = const Duration(seconds: 30),
     bool saveWhenPaused = true,
+    bool keepAchievements = true,
   }) : this._(
          auth,
          _PlayerGuard(client),
          (guard) => JustCloudData(auth, apiUrl: apiUrl, client: guard),
          checkEvery,
          saveWhenPaused,
+         keepAchievements,
        );
 
   /// For tests: calls the data API at [apiUrl] through [client], and
@@ -230,6 +235,7 @@ final class JustCloudSync implements EngineService {
     Future<void> Function(Duration)? wait,
     Duration checkEvery = const Duration(seconds: 30),
     bool saveWhenPaused = false,
+    bool keepAchievements = true,
   }) : this._(
          auth,
          _PlayerGuard(client),
@@ -238,6 +244,7 @@ final class JustCloudSync implements EngineService {
          ),
          checkEvery,
          saveWhenPaused,
+         keepAchievements,
        );
 
   JustCloudSync._(
@@ -246,6 +253,7 @@ final class JustCloudSync implements EngineService {
     JustCloudData Function(http.Client) data,
     this.checkEvery,
     this.saveWhenPaused,
+    this.keepAchievements,
   ) : _data = data(_guard);
 
   /// The player data key it keeps them under.
@@ -259,6 +267,10 @@ final class JustCloudSync implements EngineService {
 
   /// Whether it saves when the app is paused or hidden.
   final bool saveWhenPaused;
+
+  /// Whether it keeps the engine's achievements; false leaves them to the
+  /// Achievements service, and the copy it has of them as it is.
+  final bool keepAchievements;
 
   final _PlayerGuard _guard;
   final JustCloudData _data;
@@ -430,8 +442,9 @@ final class JustCloudSync implements EngineService {
     final services = _context?.engine.services;
     if (services == null) return null;
     final kept = [
-      if (services.maybe<AchievementManager>() case final a?)
-        _Kept(_Section.achievements, a),
+      if (keepAchievements)
+        if (services.maybe<AchievementManager>() case final a?)
+          _Kept(_Section.achievements, a),
       if (services.maybe<CurrencyManager>() case final c?)
         _Kept(_Section.currency, c),
       if (services.maybe<InventoryManager>() case final i?)

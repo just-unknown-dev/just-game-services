@@ -57,10 +57,22 @@ Achievements, sign-in, leaderboards and ads reach a platform (Play Games, Game C
 |-------|----------|
 | `JustCloudAuthProvider(auth)` | The SDK's `JustCloudAuth` to `AuthManager`: `engine.auth.signIn()` resumes the player kept on the device, or makes an anonymous one |
 | `JustCloudLeaderboardProvider(boards)` | The SDK's `JustCloudLeaderboards` to `LeaderboardManager`: `engine.leaderboard.submitScore` sends to the board with the same id |
+| `JustCloudAchievementProvider(achievements, manager:)` | The SDK's `JustCloudAchievements` to `AchievementManager`: unlocks and progress go to the achievement with the same id, and each player's come back when they sign in |
 | `JustCloudAnalyticsService(analytics)` | The SDK's `JustCloudAnalytics`, started and stopped with the engine |
 | `JustCloudSync(auth)` | Keeps `AchievementManager`, `CurrencyManager` and `InventoryManager` in the cloud, under the player's `jcs.services` key. List it after the services it keeps |
 
 `JustCloudSync` loads when a player signs in, merging the cloud's copy with the device's: two devices that each earned 10 coins end with both. It saves a moment after a change, when the app is paused, when the engine stops, and before a player signs out through `engine.auth`. What it knows of the cloud copy is kept beside the progress, in the services' own storage, so progress lost with its storage is never taken for progress spent. Another player's progress is kept aside on the device, with what they hadn't saved, until they sign in again; a guest whose session ended keeps theirs as the new guest. To keep a guest's progress when they make an account, link it (`JustCloudAuth.linkGoogle`, `linkUsername`) rather than signing in to another account.
+
+With the Achievements service on in the dashboard, the cloud keeps each player's achievements itself: register a `JustCloudAchievementProvider` and give `JustCloudSync` `keepAchievements: false`. Give each achievement the dashboard's id and goal. Progress goes as the share of the goal, the latest of many changes at once, at most once a second per achievement; a send that failed for the network is tried again, and signing out through `engine.auth` sends what's waiting first. At each sign-in the player's achievements replace the device's, and one unlocked on another device fires `AchievementUnlockedEvent` with `restored: true`. The cloud only takes progress up; it checks the number, not how the player earned it.
+
+```dart
+final achievements = AchievementManager()
+  ..define(Achievement(id: 'first-win', name: 'First win', description: ''));
+achievements.registerProvider(
+  JustCloudAchievementProvider(JustCloudAchievements(auth), manager: achievements),
+);
+// In EngineConfig.services: achievements, and JustCloudSync(auth, keepAchievements: false).
+```
 
 ```dart
 import 'package:just_cloud_services_flutter_sdk/just_cloud_services_flutter_sdk.dart';
@@ -100,6 +112,7 @@ Each release of this package works with these versions of `just_cloud_services_f
 
 | just_game_services | just_cloud_services_flutter_sdk |
 |--------------------|---------------------------------|
+| 0.2.x | 1.4.0 up to, not including, 2.0.0 |
 | 0.1.x | 1.3.0 up to, not including, 2.0.0 |
 
 ## Storage
